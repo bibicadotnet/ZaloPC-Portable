@@ -76,6 +76,17 @@ try {
     Write-Host "Warning: could not check for a newer update.bat: $_" -ForegroundColor Yellow
   }
 
+  # --- Unblock the package files (remove "downloaded from Internet" mark) ---
+  # Otherwise Windows asks for confirmation when the launcher runs symlink_setup.bat / symlink_cleanup.bat.
+  try {
+    $unblockDirs = @($currentDir, (Join-Path $currentDir "Registry"))
+    foreach ($d in $unblockDirs) {
+      if (Test-Path -LiteralPath $d) {
+        Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
+      }
+    }
+  } catch {}
+
   # --- Step 0: verify the launcher (Zalo.exe in the root folder) ---
   # Something can overwrite it with the official Zalo stub (~760 KB), which crashes on start.
   # If the hash differs from the original (127 KB), restore the original from the repo.
