@@ -16,6 +16,8 @@ Phiên bản viết lại dựa theo bản của thành viên [chín hai](https:
 ![2MCb8d1Y](https://img.bibica.net/2MCb8d1Y.png)
 4. Chạy file `Zalo.exe` để đăng nhập và dùng bình thường
 
+> Lần đầu chạy `update.bat`, Windows có thể hỏi xác nhận vì file tải từ Internet, chọn Run. Sau đó `update.bat` tự gỡ dấu này cho các file còn lại. Muốn không bị hỏi ngay từ đầu: trước khi giải nén, nhấp phải file zip → Properties → tích **Unblock** (chỉ hiện khi file có dấu, và chỉ hiệu quả khi giải nén bằng Explorer của Windows).
+
 > Bắt buộc sử dụng ổ đĩa định dạng NTFS. FAT32 và exFAT không hỗ trợ liên kết thư mục (Junction Point).
 
 Muốn Zalo tự khởi động cùng Windows, chạy `add_to_startup.bat`.
@@ -30,13 +32,21 @@ Khi muốn cập nhật Zalo lên phiên bản mới nhất, chỉ cần chạy 
 update.bat
 ```
 
+Mỗi lần chạy, `update.bat` còn tự làm thêm các việc sau:
+
+* Tự tải bản `update.bat` mới nhất từ repo (nếu khác bản đang dùng thì thay thế rồi chạy lại). Mọi chỉnh sửa tự làm trong `update.bat` sẽ bị ghi đè
+* Gỡ dấu "tải từ Internet" của các file trong thư mục gốc và `Registry\`, để Windows không hỏi xác nhận khi `Zalo.exe` gọi các file `.bat`
+* Kiểm tra `Zalo.exe` (launcher) còn đúng bản gốc (~127 KB) hay không. Nếu bị thay đổi, tự tải lại bản gốc, giữ file bị thay dưới tên `Zalo.exe.replaced`, và đặt `Zalo.exe` ở chế độ chỉ đọc
+
+> Bản `update.bat` cũ (trước ngày 30/11/2026) chưa có các tính năng trên. Nếu đang dùng bản cũ, hãy tải lại `ZaloPC.Portable.zip` và chép đè `update.bat` một lần, những lần sau sẽ tự cập nhật.
+
 ## Cấu trúc thư mục
 
 ```text
 ZaloPC Portable/
-├── Zalo.exe               ← Launcher, không phải Zalo gốc
+├── Zalo.exe               ← Launcher (~127 KB), không phải Zalo gốc
 ├── Zalo.ini               ← Cấu hình cho launcher
-├── update.bat             ← Cập nhật Zalo lên phiên bản mới nhất
+├── update.bat             ← Cập nhật Zalo, tự cập nhật chính nó, kiểm tra Zalo.exe
 ├── add_to_startup.bat     ← Thêm Zalo vào danh sách tự khởi động
 ├── App/                   ← Toàn bộ file Zalo gốc
 ├── Data/                  ← Toàn bộ dữ liệu Zalo
