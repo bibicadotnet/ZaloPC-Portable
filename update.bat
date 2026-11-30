@@ -3,6 +3,12 @@ setlocal enabledelayedexpansion
 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$lines = Get-Content -LiteralPath '%~f0'; $idx = ($lines | Select-String -Pattern '^::PS_PAYLOAD::\s*$').LineNumber | Select-Object -Last 1; $c = ($lines[$idx..($lines.Count-1)]) -join [Environment]::NewLine; $tmp = Join-Path $env:TEMP ('zalo_update_payload_' + [guid]::NewGuid().ToString('N') + '.ps1'); Set-Content -LiteralPath $tmp -Value $c -Encoding UTF8; try { & $tmp '%~dp0' } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }"
 
+if exist "%~dp0update.bat.new" (
+    move /y "%~dp0update.bat.new" "%~f0" >nul
+    call "%~f0"
+    exit /b
+)
+
 if errorlevel 1 (
     echo.
     echo update.bat exited with an error. See the output above.
@@ -47,6 +53,60 @@ try {
   Write-Host ""
   Write-Host "ZaloPC Portable Updater"
   Write-Host "========================"
+  Write-Host ""
+
+  # --- Step -1: self-update update.bat ---
+  # Downloads the latest update.bat from the repo. If it differs, the batch wrapper swaps it in and restarts.
+  $selfPath = Join-Path $currentDir "update.bat"
+  $selfNew  = $selfPath + ".new"
+  $selfUrl  = "https://raw.githubusercontent.com/$repo/main/update.bat"
+  try {
+    if (Test-Path -LiteralPath $selfNew) { Remove-Item -LiteralPath $selfNew -Force }
+    $webClient.DownloadFile($selfUrl, $selfNew)
+    $remoteText = [IO.File]::ReadAllText($selfNew)
+    $sane = $remoteText.Contains("::PS_PAYLOAD::") -and $remoteText.Contains("ZaloPC Portable Updater")
+    $same = (Get-FileHash -LiteralPath $selfNew -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $selfPath -Algorithm SHA256).Hash
+    if ($sane -and -not $same) {
+      Write-Host "A newer update.bat was found. Applying it and restarting..." -ForegroundColor Yellow
+      exit 0
+    }
+    Remove-Item -LiteralPath $selfNew -Force -ErrorAction SilentlyContinue
+  } catch {
+    Remove-Item -LiteralPath $selfNew -Force -ErrorAction SilentlyContinue
+    Write-Host "Warning: could not check for a newer update.bat: $_" -ForegroundColor Yellow
+  }
+
+  # --- Step 0: verify the launcher (Zalo.exe in the root folder) ---
+  # Something can overwrite it with the official Zalo stub (~760 KB), which crashes on start.
+  # If the hash differs from the original (127 KB), restore the original from the repo.
+  # NOTE: if Zalo.exe in the repo is ever replaced, update $launcherHash below.
+  $launcherPath = Join-Path $currentDir "Zalo.exe"
+  $launcherHash = "A69D6A69B680CDE41A8421DFF566B240C9CB3F0D4C0651F793CC326EA1B933E8"
+  $launcherUrl  = "https://raw.githubusercontent.com/$repo/main/Zalo.exe"
+  try {
+    $launcherOk = (Test-Path -LiteralPath $launcherPath) -and ((Get-FileHash -LiteralPath $launcherPath -Algorithm SHA256).Hash -eq $launcherHash)
+    if (-not $launcherOk) {
+      $sizeKB = 0
+      if (Test-Path -LiteralPath $launcherPath) { $sizeKB = [math]::Round((Get-Item -LiteralPath $launcherPath).Length / 1KB) }
+      Write-Host "Launcher Zalo.exe was modified ($sizeKB KB). Restoring the original..." -ForegroundColor Yellow
+      $tmpLauncher = Join-Path $env:TEMP ("zalo_launcher_" + [guid]::NewGuid().ToString("N") + ".exe")
+      $webClient.DownloadFile($launcherUrl, $tmpLauncher)
+      if ((Get-FileHash -LiteralPath $tmpLauncher -Algorithm SHA256).Hash -ne $launcherHash) {
+        Remove-Item -LiteralPath $tmpLauncher -Force -ErrorAction SilentlyContinue
+        throw "Downloaded launcher hash does not match."
+      }
+      if (Test-Path -LiteralPath $launcherPath) {
+        Set-ItemProperty -LiteralPath $launcherPath -Name IsReadOnly -Value $false
+        Copy-Item -LiteralPath $launcherPath -Destination ($launcherPath + ".replaced") -Force
+      }
+      Copy-Item -LiteralPath $tmpLauncher -Destination $launcherPath -Force
+      Remove-Item -LiteralPath $tmpLauncher -Force -ErrorAction SilentlyContinue
+      Write-Host "Launcher restored." -ForegroundColor Green
+    }
+    Set-ItemProperty -LiteralPath $launcherPath -Name IsReadOnly -Value $true
+  } catch {
+    Write-Host "Warning: could not verify/restore Zalo.exe launcher: $_" -ForegroundColor Yellow
+  }
   Write-Host ""
 
   $currentVersion = if (Test-Path $exePath) { (Get-Item $exePath).VersionInfo.ProductVersion } else { "Not installed" }
