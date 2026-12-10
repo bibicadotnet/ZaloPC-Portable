@@ -9,9 +9,8 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
-using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
@@ -429,45 +428,21 @@ internal static class ZaloLauncher
         {
             wc.Headers.Add("User-Agent", "ZaloPC-Portable-Launcher");
             string json = wc.DownloadString(apiUrl);
-            var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-            var releases = ser.Deserialize<List<Dictionary<string, object>>>(json);
 
             Version bestVer = null;
             string bestUrl = null;
-
-            foreach (var rel in releases)
+            var tagMatches = Regex.Matches(json, "\"tag_name\"\\s*:\\s*\"Zalo-(\\d+(?:\\.\\d+)+)\"", RegexOptions.IgnoreCase);
+            for (int i = 0; i < tagMatches.Count; i++)
             {
-                object tagObj;
-                if (!rel.TryGetValue("tag_name", out tagObj) || tagObj == null) continue;
-                string tag = tagObj.ToString();
-                if (!tag.StartsWith("Zalo-", StringComparison.OrdinalIgnoreCase)) continue;
-
                 Version ver;
-                if (!Version.TryParse(tag.Substring(5), out ver)) continue;
-
-                object assetsObj;
-                if (!rel.TryGetValue("assets", out assetsObj)) continue;
-                var assets = assetsObj as System.Collections.ArrayList;
-                if (assets == null) continue;
-
-                string zipUrl = null;
-                foreach (Dictionary<string, object> asset in assets)
-                {
-                    object nameObj, urlObj;
-                    if (asset.TryGetValue("name", out nameObj) && asset.TryGetValue("browser_download_url", out urlObj))
-                    {
-                        if (nameObj != null && nameObj.ToString().EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-                        {
-                            zipUrl = urlObj.ToString();
-                            break;
-                        }
-                    }
-                }
-
-                if (zipUrl != null && (bestVer == null || ver > bestVer))
+                if (!Version.TryParse(tagMatches[i].Groups[1].Value, out ver)) continue;
+                int start = tagMatches[i].Index;
+                int end = (i + 1 < tagMatches.Count) ? tagMatches[i + 1].Index : json.Length;
+                var urlMatch = Regex.Match(json.Substring(start, end - start), "\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.zip)\"", RegexOptions.IgnoreCase);
+                if (urlMatch.Success && (bestVer == null || ver > bestVer))
                 {
                     bestVer = ver;
-                    bestUrl = zipUrl;
+                    bestUrl = urlMatch.Groups[1].Value;
                 }
             }
 
@@ -538,12 +513,12 @@ internal static class ZaloLauncher
 
             Exception downloadError = null;
 
-            form.Shown += async (s, e) =>
+            form.Shown += (s, e) =>
             {
-                string tempDir = Path.Combine(portableRoot, "ZaloSetupTemp_" + Guid.NewGuid().ToString("N").Substring(0, 8));
-                try
+                var t = new Thread(() =>
                 {
-                    await Task.Run(() =>
+                    string tempDir = Path.Combine(portableRoot, "ZaloSetupTemp_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                    try
                     {
                         string zipFile = Path.Combine(tempDir, "zalo.zip");
                         string extractDir = Path.Combine(tempDir, "extracted");
@@ -596,17 +571,19 @@ internal static class ZaloLauncher
                             throw new Exception("Downloaded package does not contain Zalo.exe.");
 
                         ReplaceAppDirectory(srcRoot, Path.Combine(portableRoot, "App"));
-                    });
-                }
-                catch (Exception ex)
-                {
-                    downloadError = ex;
-                }
-                finally
-                {
-                    try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
-                    form.Close();
-                }
+                    }
+                    catch (Exception ex)
+                    {
+                        downloadError = ex;
+                    }
+                    finally
+                    {
+                        try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+                        try { form.BeginInvoke((Action)(() => form.Close())); } catch { }
+                    }
+                });
+                t.IsBackground = true;
+                t.Start();
             };
 
             Application.Run(form);

@@ -47,7 +47,6 @@ Lệnh biên dịch thủ công trên Windows (.NET Framework 4.x):
   /win32icon:"Registry\zalo.ico" `
   /win32manifest:"Registry\app.manifest" `
   /reference:System.IO.Compression.FileSystem.dll `
-  /reference:System.Web.Extensions.dll `
   /out:"Zalo.exe" `
   "Registry\ZaloLauncher.cs"
 ```
