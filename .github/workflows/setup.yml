@@ -7,38 +7,51 @@ on:
     paths:
       - 'Registry/**'
       - 'add_to_startup.bat'
-      - 'update.bat'
-      - 'Zalo.exe'
-      - 'Zalo.ini'
+      - '.github/workflows/setup.yml'
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare portable folder structure
+      - name: Build Zalo.exe
+        shell: pwsh
         run: |
-          mkdir -p "ZaloPC Portable"
-          cp -r Registry "ZaloPC Portable/"
-          cp add_to_startup.bat "ZaloPC Portable/"
-          cp update.bat "ZaloPC Portable/"
-          cp Zalo.exe "ZaloPC Portable/"
-          cp Zalo.ini "ZaloPC Portable/"
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:winexe /optimize+ `
+            /win32icon:"Registry\zalo.ico" `
+            /reference:System.IO.Compression.FileSystem.dll `
+            /reference:System.Web.Extensions.dll `
+            /out:"Zalo.exe" `
+            "Registry\ZaloLauncher.cs"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare portable folder structure
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "ZaloPC Portable\Registry" -Force | Out-Null
+          Copy-Item "Registry\a.reg" "ZaloPC Portable\Registry\"
+          Copy-Item "Registry\zalo_env.ps1" "ZaloPC Portable\Registry\"
+          Copy-Item "add_to_startup.bat" "ZaloPC Portable\"
+          Copy-Item "Zalo.exe" "ZaloPC Portable\"
 
       - name: Zip ZaloPC Portable
+        shell: pwsh
         run: |
-          zip -r ZaloPC.Portable.zip "ZaloPC Portable"
+          Compress-Archive -Path "ZaloPC Portable" -DestinationPath "ZaloPC.Portable.zip" -Force
 
       - name: Upload or update Setup Release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Try uploading the asset to existing release, create new release if it does not exist
-          gh release upload setup ZaloPC.Portable.zip --clobber || \
-          gh release create setup ZaloPC.Portable.zip \
-            --title "ZaloPC Portable Setup" \
-            --notes "" \
-            --target main
+          gh release upload setup ZaloPC.Portable.zip --clobber
+          if ($LASTEXITCODE -ne 0) {
+            gh release create setup ZaloPC.Portable.zip `
+              --title "ZaloPC Portable Setup" `
+              --notes "" `
+              --target main
+          }

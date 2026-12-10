@@ -1,70 +1,54 @@
-![sgODaA5K](https://img.bibica.net/sgODaA5K.png)
-
 # ZaloPC Portable
 
-Phiên bản viết lại dựa theo bản của thành viên [chín hai](https://voz.vn/u/chin-hai.1704367/) trên [VOZ](https://voz.vn/t/zalopc-portable.1064415/).
+Phiên bản Zalo PC chạy dạng Portable trên Windows, toàn bộ dữ liệu tài khoản, tin nhắn, tệp nhận và cấu hình được lưu tập trung trong thư mục `Data\` và `Registry\`.
 
-* ZaloPC Portable giúp chạy Zalo trực tiếp từ một thư mục riêng, không cần cài đặt
-* Dữ liệu Zalo được lưu trong thư mục `Data\`, nên dễ dàng sao lưu hoặc chuyển sang máy khác
-* **Chạy không cần quyền Administrator**
+## Tải về
 
-## Tải và sử dụng
+- **Tải bản Portable mới nhất:** [ZaloPC.Portable.zip](https://github.com/bibicadotnet/ZaloPC-Portable/releases/download/setup/ZaloPC.Portable.zip)
+- **Trang Releases (gồm các bản Zalo đóng gói sẵn cho launcher tự tải):** [GitHub Releases](https://github.com/bibicadotnet/ZaloPC-Portable/releases)
 
-1. Tải [ZaloPC.Portable.zip](https://github.com/bibicadotnet/ZaloPC-Portable/releases/download/setup/ZaloPC.Portable.zip)
-2. Giải nén file vừa tải vào ổ D hoặc ổ E (tránh để ở ổ C vì khi cài lại Windows sẽ bị xóa)
-3. Ở lần chạy đầu tiên, chạy file `update.bat` để tải bản Zalo PC mới nhất về
-![2MCb8d1Y](https://img.bibica.net/2MCb8d1Y.png)
-4. Chạy file `Zalo.exe` để đăng nhập và dùng bình thường
+## Cách sử dụng
 
-> Lần đầu chạy `update.bat`, Windows có thể hỏi xác nhận vì file tải từ Internet, chọn Run. Sau đó `update.bat` tự gỡ dấu này cho các file còn lại. Muốn không bị hỏi ngay từ đầu: trước khi giải nén, nhấp phải file zip → Properties → tích **Unblock** (chỉ hiện khi file có dấu, và chỉ hiệu quả khi giải nén bằng Explorer của Windows).
+1. Giải nén và chạy **`Zalo.exe`** ở thư mục gốc *(không chạy trực tiếp `App\Zalo.exe`)*.
+2. **Lần chạy đầu tiên:** Nếu chưa có thư mục `App\`, `Zalo.exe` sẽ tự tải bản ZaloPC mới nhất từ GitHub Releases, giải nén vào `App\` và khởi chạy.
+3. **Tự động cập nhật:** Mỗi lần mở `Zalo.exe`, launcher kiểm tra phiên bản mới trên GitHub (timeout 4 giây). Nếu có bản mới hơn sẽ tự tải và cập nhật `App\`; nếu không có mạng sẽ bỏ qua và mở thẳng bản hiện có.
+4. **Khởi động cùng Windows:** Chạy `add_to_startup.bat` để tạo shortcut trong thư mục `Startup` trỏ tới `Zalo.exe`.
 
-> Bắt buộc sử dụng ổ đĩa định dạng NTFS. FAT32 và exFAT không hỗ trợ liên kết thư mục (Junction Point).
+## Cơ chế hoạt động
 
-Muốn Zalo tự khởi động cùng Windows, chạy `add_to_startup.bat`.
+Toàn bộ vòng đời mở/tắt được điều phối tuần tự bởi `Zalo.exe` (`Registry\ZaloLauncher.cs`) và `Registry\zalo_env.ps1`:
 
-* Khi chuyển sang thiết bị khác (hoặc cài mới Windows), cần đăng nhập (quét mã QR) lại theo chính sách bảo mật của Zalo
+- **Chuyển hướng thư mục qua NTFS Junction:**
+  - `%APPDATA%\ZaloData` → `Data\Roaming\ZaloData`
+  - `%LOCALAPPDATA%\ZaloPC` → `Data\Local\ZaloPC`
+  - `%USERPROFILE%\Documents\Zalo Received Files` → `Data\Documents\Zalo Received Files`
+- **Đồng bộ cấu hình & Registry:**
+  - Đồng bộ `%APPDATA%\zmeta.json`, `%APPDATA%\z_u.txt` ↔ `Data\Roaming\`
+  - Đồng bộ `HKCU\Software\vng.zalo.pc` ↔ `Registry\a.reg`
+- **An toàn khi tắt ngang / cập nhật:**
+  - Nếu phiên trước bị tắt ngang hoặc crash (`Data\.session_active` còn tồn tại trên cùng máy), lần chạy sau sẽ tự lưu ngược trạng thái mới hơn trên máy vào `Data\`/`Registry\` thay vì ghi đè bằng bản cũ.
+  - Khi thoát, launcher chờ toàn bộ tiến trình trong `App\` và `Data\Local\ZaloPC\` đóng hẳn mới tháo junction, khôi phục thư mục gốc trên máy (nếu có) và dọn `Start Menu\Programs\Zalo.lnk`, `HKCU\SOFTWARE\Classes\zalo`, `Run :: Zalo`.
 
-## Cập nhật
+## Lưu ý khi chuyển sang máy Windows khác
 
-Khi muốn cập nhật Zalo lên phiên bản mới nhất, chỉ cần chạy lại:
+- **Cùng máy & cùng tài khoản Windows:** Đổi ổ đĩa, tắt ngang hay cập nhật phiên bản đều giữ nguyên phiên đăng nhập và toàn bộ dữ liệu.
+- **Sang máy Windows hoặc user Windows khác:** Toàn bộ dữ liệu cũ trong `Data\` vẫn được giữ lại, nhưng tệp `ZaloData\Local State` dùng Windows DPAPI (`os_crypt.encrypted_key`) gắn với máy/user cũ để mã hoá `Network\Cookies`, nên ở máy mới bạn sẽ cần **quét mã QR đăng nhập lại 1 lần**.
 
+## Cấu trúc dự án & Build
+
+- `Zalo.exe` — Launcher GUI biên dịch từ `Registry\ZaloLauncher.cs` và `Registry\zalo.ico`
+- `add_to_startup.bat` — Thêm `Zalo.exe` vào Startup của Windows
+- `Registry\zalo_env.ps1` — Script xử lý `Setup`, `Verify`, `Cleanup`
+- `Registry\a.reg` — Lưu khóa `HKCU\Software\vng.zalo.pc`
+- `.github\workflows\setup.yml` — Tự động build `Zalo.exe` trên `windows-latest` và đóng gói `ZaloPC.Portable.zip`
+
+Lệnh biên dịch thủ công trên Windows (.NET Framework 4.x):
+
+```powershell
+& "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ `
+  /win32icon:"Registry\zalo.ico" `
+  /reference:System.IO.Compression.FileSystem.dll `
+  /reference:System.Web.Extensions.dll `
+  /out:"Zalo.exe" `
+  "Registry\ZaloLauncher.cs"
 ```
-update.bat
-```
-
-Mỗi lần chạy, `update.bat` còn tự làm thêm các việc sau:
-
-* Tự tải bản `update.bat` mới nhất từ repo (nếu khác bản đang dùng thì thay thế rồi chạy lại). Mọi chỉnh sửa tự làm trong `update.bat` sẽ bị ghi đè
-* Gỡ dấu "tải từ Internet" của các file trong thư mục gốc và `Registry\`, để Windows không hỏi xác nhận khi `Zalo.exe` gọi các file `.bat`
-* Kiểm tra `Zalo.exe` (launcher) còn đúng bản gốc (~127 KB) hay không. Nếu bị thay đổi, tự tải lại bản gốc, giữ file bị thay dưới tên `Zalo.exe.replaced`, và đặt `Zalo.exe` ở chế độ chỉ đọc
-
-> Bản `update.bat` cũ (trước ngày 30/11/2026) chưa có các tính năng trên. Nếu đang dùng bản cũ, hãy tải lại `ZaloPC.Portable.zip` và chép đè `update.bat` một lần, những lần sau sẽ tự cập nhật.
-
-## Cấu trúc thư mục
-
-```text
-ZaloPC Portable/
-├── Zalo.exe               ← Launcher (~127 KB), không phải Zalo gốc
-├── Zalo.ini               ← Cấu hình cho launcher
-├── update.bat             ← Cập nhật Zalo, tự cập nhật chính nó, kiểm tra Zalo.exe
-├── add_to_startup.bat     ← Thêm Zalo vào danh sách tự khởi động
-├── App/                   ← Toàn bộ file Zalo gốc
-├── Data/                  ← Toàn bộ dữ liệu Zalo
-│   ├── Roaming/ZaloData/              ← Tin nhắn, tài khoản, cài đặt
-│   ├── Local/ZaloPC/                  ← Cache, dữ liệu tạm
-│   └── Documents/Zalo Received Files/ ← File nhận qua Zalo
-└── Registry/
-    └── a.reg              ← Bản sao lưu Registry của Zalo
-```
-
-**Dữ liệu cá nhân nằm trong `Data\`**, vì vậy có thể sao lưu hoặc copy thư mục Portable sang máy khác.
-
-## Nguồn Zalo
-
-ZaloPC trong repo được đóng gói tự động từ package **`VNGCorp.Zalo` trên [winget-pkgs](https://github.com/microsoft/winget-pkgs)**, không chỉnh sửa file Zalo.
-
-GitHub Actions kiểm tra phiên bản mới mỗi **6 giờ**, vì vậy bản trên repo có thể chậm hơn bản chính thức tối đa khoảng 6 giờ.
-
-## Cảnh báo và từ chối trách nhiệm
-
-Dù source code đều công khai, nhưng nếu bạn vẫn thấy lấn cấn, không an tâm, hãy [fork](https://github.com/bibicadotnet/ZaloPC-Portable/fork) dự án về tài khoản của bạn, chạy workflows, sửa lại đường dẫn trong `update.bat` tới dự án của bạn, rồi dùng cá nhân, tất cả mọi thứ đều do bạn tự quản trị
