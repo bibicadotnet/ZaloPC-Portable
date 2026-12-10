@@ -6,7 +6,6 @@ on:
       - main
     paths:
       - 'Registry/**'
-      - 'add_to_startup.bat'
       - '.github/workflows/setup.yml'
   workflow_dispatch:
 
@@ -43,9 +42,7 @@ jobs:
       - name: Prepare portable folder structure
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path "ZaloPC Portable\Registry" -Force | Out-Null
-          Copy-Item "Registry\a.reg" "ZaloPC Portable\Registry\"
-          Copy-Item "add_to_startup.bat" "ZaloPC Portable\"
+          New-Item -ItemType Directory -Path "ZaloPC Portable" -Force | Out-Null
           Copy-Item "Zalo.exe" "ZaloPC Portable\"
 
       - name: Zip ZaloPC Portable

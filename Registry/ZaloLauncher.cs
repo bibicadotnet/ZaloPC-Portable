@@ -159,7 +159,6 @@ internal static class JunctionHelper
 internal static class ZaloLauncher
 {
     private const string Repo = "bibicadotnet/ZaloPC-Portable";
-    private const string ZaloRegSubKey = @"Software\vng.zalo.pc";
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
@@ -176,12 +175,6 @@ internal static class ZaloLauncher
         }
     }
 
-    private sealed class FileMapping
-    {
-        public string Host;
-        public string Portable;
-    }
-
     private sealed class JunctionMapping
     {
         public string Link;
@@ -192,18 +185,13 @@ internal static class ZaloLauncher
     {
         public string PortableRoot;
         public string DataRoot;
-        public string SessionFile;
-        public string RegFile;
         public string ErrLog;
-        public string CurrentSessionId;
-        public FileMapping[] Files;
         public JunctionMapping[] Junctions;
     }
 
     private static PortablePaths BuildPaths(string portableRoot)
     {
         string dataRoot = Path.Combine(portableRoot, "Data");
-        string regDir = Path.Combine(portableRoot, "Registry");
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -214,23 +202,7 @@ internal static class ZaloLauncher
         {
             PortableRoot = portableRoot,
             DataRoot = dataRoot,
-            SessionFile = Path.Combine(dataRoot, ".session_active"),
-            RegFile = Path.Combine(regDir, "a.reg"),
             ErrLog = Path.Combine(dataRoot, "last_error.log"),
-            CurrentSessionId = Environment.MachineName + "|" + Environment.UserName,
-            Files = new[]
-            {
-                new FileMapping
-                {
-                    Host = Path.Combine(appData, "zmeta.json"),
-                    Portable = Path.Combine(dataRoot, "Roaming", "zmeta.json")
-                },
-                new FileMapping
-                {
-                    Host = Path.Combine(appData, "z_u.txt"),
-                    Portable = Path.Combine(dataRoot, "Roaming", "z_u.txt")
-                }
-            },
             Junctions = new[]
             {
                 new JunctionMapping
@@ -269,22 +241,6 @@ internal static class ZaloLauncher
         }
     }
 
-    private static int RunRegExe(string arguments)
-    {
-        var psi = new ProcessStartInfo
-        {
-            FileName = "reg.exe",
-            Arguments = arguments,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        using (var p = Process.Start(psi))
-        {
-            p.WaitForExit();
-            return p.ExitCode;
-        }
-    }
-
     private static bool RegistryKeyExists(string subKey)
     {
         using (var k = Registry.CurrentUser.OpenSubKey(subKey, false))
@@ -295,43 +251,6 @@ internal static class ZaloLauncher
     {
         if (RegistryKeyExists(subKey))
             Registry.CurrentUser.DeleteSubKeyTree(subKey, false);
-    }
-
-    private static void AtomicCopy(string src, string dest)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(dest));
-        string tmp = dest + ".tmp";
-        File.Copy(src, tmp, true);
-        if (File.Exists(dest))
-            File.Replace(tmp, dest, null);
-        else
-            File.Move(tmp, dest);
-    }
-
-    private static void ExportRegistryKey(string fullKey, string outFile)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(outFile));
-        string tmp = outFile + ".tmp";
-        if (File.Exists(tmp)) File.Delete(tmp);
-
-        int code = RunRegExe(string.Format("export \"{0}\" \"{1}\" /y", fullKey, tmp));
-        if (code == 0 && File.Exists(tmp) && new FileInfo(tmp).Length > 0)
-        {
-            if (File.Exists(outFile))
-                File.Replace(tmp, outFile, null);
-            else
-                File.Move(tmp, outFile);
-        }
-        else
-        {
-            try { File.Delete(tmp); } catch { }
-        }
-    }
-
-    private static void ImportRegistryKey(string inFile)
-    {
-        if (File.Exists(inFile))
-            RunRegExe(string.Format("import \"{0}\"", inFile));
     }
 
     private static bool IsJunctionValid(JunctionMapping j)
@@ -370,35 +289,6 @@ internal static class ZaloLauncher
     private static void SetupPortableEnvironment(PortablePaths p)
     {
         Directory.CreateDirectory(p.DataRoot);
-        Directory.CreateDirectory(Path.Combine(p.DataRoot, "Roaming"));
-        Directory.CreateDirectory(Path.GetDirectoryName(p.RegFile));
-
-        // A leftover .session_active on the same machine means the previous session
-        // ended abnormally, so the data on the host is newer than the portable copy.
-        bool unclean = false;
-        if (File.Exists(p.SessionFile))
-        {
-            string prev = File.ReadAllText(p.SessionFile, Encoding.UTF8).Trim();
-            unclean = string.Equals(prev, p.CurrentSessionId, StringComparison.Ordinal);
-        }
-
-        foreach (var fm in p.Files)
-        {
-            if (unclean && File.Exists(fm.Host))
-                AtomicCopy(fm.Host, fm.Portable);
-            else if (File.Exists(fm.Portable))
-                AtomicCopy(fm.Portable, fm.Host);
-        }
-
-        if (unclean && RegistryKeyExists(ZaloRegSubKey))
-        {
-            ExportRegistryKey(@"HKCU\" + ZaloRegSubKey, p.RegFile);
-        }
-        else if (File.Exists(p.RegFile))
-        {
-            DeleteRegistryKey(ZaloRegSubKey);
-            ImportRegistryKey(p.RegFile);
-        }
 
         foreach (var j in p.Junctions)
             SetupJunction(j);
@@ -409,7 +299,8 @@ internal static class ZaloLauncher
                 throw new IOException("Junction verification failed: " + j.Link);
         }
 
-        File.WriteAllText(p.SessionFile, p.CurrentSessionId, Encoding.UTF8);
+        // If the previous session ended abnormally the exit cleanup never ran
+        RemoveZaloSelfRegistration();
     }
 
     private static string TryGetProcessPath(Process proc)
@@ -453,21 +344,10 @@ internal static class ZaloLauncher
         Thread.Sleep(500);
     }
 
-    private static void CleanupPortableEnvironment(PortablePaths p)
+    // Entries the Zalo app registers on the host by itself (Start Menu shortcut,
+    // zalo:// protocol handler, autostart). Safe to repeat.
+    private static void RemoveZaloSelfRegistration()
     {
-        WaitPortableAppExit(p);
-
-        // Only back up to portable; nothing is deleted from the host here.
-        // If power is lost midway, .session_active remains and the next run recovers from the host.
-        foreach (var fm in p.Files)
-        {
-            if (File.Exists(fm.Host))
-                AtomicCopy(fm.Host, fm.Portable);
-        }
-
-        if (RegistryKeyExists(ZaloRegSubKey))
-            ExportRegistryKey(@"HKCU\" + ZaloRegSubKey, p.RegFile);
-
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         string lnk = Path.Combine(appData, @"Microsoft\Windows\Start Menu\Programs\Zalo.lnk");
         try { if (File.Exists(lnk)) File.Delete(lnk); } catch { }
@@ -481,9 +361,32 @@ internal static class ZaloLauncher
             }
         }
         catch { }
+    }
 
-        // Remove the session flag last: every step above is safe to repeat
-        try { if (File.Exists(p.SessionFile)) File.Delete(p.SessionFile); } catch { }
+    // Registered under our own name; the "Zalo" value the app creates itself is removed elsewhere
+    private const string AutostartValueName = "ZaloPortable";
+
+    // Keep the Run entry pointing at this exe, so moving the folder fixes itself on the next launch
+    private static void EnsureAutostart()
+    {
+        try
+        {
+            string exe = "\"" + Application.ExecutablePath + "\"";
+            using (var key = Registry.CurrentUser.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"))
+            {
+                if (key == null) return;
+                string cur = key.GetValue(AutostartValueName) as string;
+                if (!string.Equals(cur, exe, StringComparison.OrdinalIgnoreCase))
+                    key.SetValue(AutostartValueName, exe, RegistryValueKind.String);
+            }
+        }
+        catch { }
+    }
+
+    private static void CleanupPortableEnvironment(PortablePaths p)
+    {
+        WaitPortableAppExit(p);
+        RemoveZaloSelfRegistration();
     }
 
     private static Version GetShortVersion(string appExe)
@@ -733,6 +636,8 @@ internal static class ZaloLauncher
                     Process.Start(new ProcessStartInfo { FileName = appExe, Arguments = argStr, UseShellExecute = true });
                 return 0;
             }
+
+            EnsureAutostart();
 
             bool appExists = File.Exists(appExe);
             Version currentVer = GetShortVersion(appExe);

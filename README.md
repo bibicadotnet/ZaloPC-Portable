@@ -1,6 +1,6 @@
 # ZaloPC Portable
 
-Phiên bản Zalo PC chạy dạng Portable trên Windows, toàn bộ dữ liệu tài khoản, tin nhắn, tệp nhận và cấu hình được lưu tập trung trong thư mục `Data\` và `Registry\`.
+Phiên bản Zalo PC chạy dạng Portable trên Windows, toàn bộ dữ liệu tài khoản, tin nhắn, tệp nhận và cấu hình được lưu tập trung trong thư mục `Data\`.
 
 ## Tải về
 
@@ -12,7 +12,7 @@ Phiên bản Zalo PC chạy dạng Portable trên Windows, toàn bộ dữ liệ
 1. Giải nén và chạy **`Zalo.exe`** ở thư mục gốc *(không chạy trực tiếp `App\Zalo.exe`)*.
 2. **Lần chạy đầu tiên:** Nếu chưa có thư mục `App\`, `Zalo.exe` sẽ tự tải bản ZaloPC mới nhất từ GitHub Releases, giải nén vào `App\` và khởi chạy.
 3. **Tự động cập nhật:** Mỗi lần mở `Zalo.exe`, launcher kiểm tra phiên bản mới trên GitHub (timeout 4 giây). Nếu có bản mới hơn sẽ tự tải và cập nhật `App\`; nếu không có mạng sẽ bỏ qua và mở thẳng bản hiện có.
-4. **Khởi động cùng Windows:** Chạy `add_to_startup.bat` để tạo shortcut trong thư mục `Startup` trỏ tới `Zalo.exe`.
+4. **Khởi động cùng Windows:** Mỗi lần mở, `Zalo.exe` tự ghi đường dẫn của chính nó vào `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (giá trị `ZaloPortable`). Nếu đổi thư mục, chỉ cần chạy `Zalo.exe` một lần ở vị trí mới là đường dẫn tự cập nhật. Muốn tắt, vô hiệu hóa `ZaloPortable` trong Task Manager → Startup apps.
 
 ## Cơ chế hoạt động
 
@@ -24,15 +24,11 @@ Toàn bộ vòng đời mở/tắt được điều phối trực tiếp bên tr
   - `%USERPROFILE%\Documents\Zalo Received Files` → `Data\Documents\Zalo Received Files`
   - Junction được giữ lại sau khi thoát. Nếu junction trỏ sai chỗ (đổi ổ đĩa, đổi thư mục) hoặc trỏ vào ổ không còn tồn tại, lần chạy sau sẽ tự xóa và tạo lại.
   - Nếu thư mục gốc trên máy đang là thư mục thật, lần chạy đầu sẽ đổi tên thành `*_bak` và không khôi phục lại.
-- **Đồng bộ cấu hình & Registry** (junction chỉ áp dụng cho thư mục, không dùng được cho từng file hay registry nên phải copy):
-  - Khi mở: copy `Data\Roaming\zmeta.json`, `z_u.txt` → `%APPDATA%\`; xóa key cũ rồi import `Registry\a.reg` vào `HKCU\Software\vng.zalo.pc`.
-  - Khi thoát: copy hai file về `Data\Roaming\` và export `HKCU\Software\vng.zalo.pc` về `Registry\a.reg`.
-  - Các bản sao lưu được ghi qua file `.tmp` rồi mới thay thế, nên mất điện giữa lúc ghi không làm hỏng bản cũ.
-- **An toàn khi tắt ngang / mất điện / cập nhật:**
-  - Khi mở, launcher tạo `Data\.session_active`; chỉ xóa file này ở bước cuối cùng khi thoát. Trước bước đó launcher không xóa dữ liệu người dùng nào trên máy.
-  - Nếu `Data\.session_active` còn tồn tại trên cùng máy và cùng tài khoản Windows (phiên trước bị tắt ngang hoặc crash), lần chạy sau lấy bản mới hơn đang có trên máy lưu ngược vào `Data\` và `Registry\`. Nếu trên máy không còn file hoặc key đó thì nạp lại từ `Data\` và `a.reg`.
-  - Khi thoát, launcher chờ toàn bộ tiến trình trong `App\` và `Data\Local\ZaloPC\` đóng hẳn rồi mới lưu, sau đó dọn `Start Menu\Programs\Zalo.lnk`, `HKCU\SOFTWARE\Classes\zalo`, `Run :: Zalo`.
-- **Không dọn máy khi thoát:** bản này dành cho dùng thường xuyên trên một máy, nên sau khi thoát trên máy vẫn còn 3 junction, `%APPDATA%\zmeta.json`, `%APPDATA%\z_u.txt` và key `HKCU\Software\vng.zalo.pc`. Dữ liệu thật nằm trong `Data\` và `Registry\`.
+- **Tắt ngang / mất điện / cập nhật:** Zalo ghi dữ liệu trực tiếp vào `Data\` thông qua các junction nên không có bước đồng bộ hay khôi phục nào cần chạy. Lần mở sau chỉ kiểm tra junction và tạo lại nếu cần.
+- **Tự khởi động cùng Windows:** mỗi lần mở, launcher đảm bảo giá trị `ZaloPortable` trong `HKCU\...\Run` trỏ đúng tới `Zalo.exe` hiện tại.
+- **Dọn các mục Zalo tự đăng ký:** khi mở và khi thoát, launcher xóa `Start Menu\Programs\Zalo.lnk`, `HKCU\SOFTWARE\Classes\zalo`, `Run :: Zalo`. Chạy cả lúc mở để dọn nốt nếu phiên trước bị tắt ngang.
+- **Khi thoát:** launcher chờ toàn bộ tiến trình trong `App\` và `Data\Local\ZaloPC\` đóng hẳn rồi mới dọn.
+- **Không dọn máy khi thoát:** các junction và giá trị `ZaloPortable` trong `Run` vẫn còn trên máy. Zalo tự tạo lại `%APPDATA%\zmeta.json` và `%APPDATA%\z_u.txt` mỗi lần chạy, hai file này không cần lưu theo bản portable.
 
 ## Lưu ý khi chuyển sang máy Windows khác
 
@@ -42,8 +38,6 @@ Toàn bộ vòng đời mở/tắt được điều phối trực tiếp bên tr
 ## Cấu trúc dự án & Build
 
 - `Zalo.exe` — Launcher GUI biên dịch từ `Registry\ZaloLauncher.cs`, `Registry\zalo.ico` và `Registry\app.manifest`
-- `add_to_startup.bat` — Thêm `Zalo.exe` vào Startup của Windows
-- `Registry\a.reg` — Lưu khóa `HKCU\Software\vng.zalo.pc`
 - `.github\workflows\setup.yml` — Tự động build `Zalo.exe` trên `windows-latest`, đóng gói `ZaloPC.Portable.zip`, đưa lên release `setup` và quét VirusTotal (cần secret `VT_API_KEY`, link báo cáo được ghi vào release notes)
 
 Lệnh biên dịch thủ công trên Windows (.NET Framework 4.x):

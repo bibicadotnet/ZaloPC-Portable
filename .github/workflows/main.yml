@@ -114,7 +114,6 @@ jobs:
           $actual   = (Get-Item $exePath).VersionInfo.ProductVersion
           $expected = "${{ steps.winget.outputs.version }}"
 
-          # update.bat cung so sanh 3 phan dau cua ProductVersion (vd 26.10.11.3171 -> 26.10.11)
           $actualShort = ($actual -split '\.')[0..2] -join '.'
 
           Write-Host "Winget manifest : $expected"
