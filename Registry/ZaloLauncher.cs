@@ -10,11 +10,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
-[assembly: AssemblyTitle("ZaloPC Portable")]
+[assembly: AssemblyTitle("ZaloPC Portable Launcher")]
+[assembly: AssemblyCompany("bibica.net")]
 [assembly: AssemblyProduct("ZaloPC Portable")]
+[assembly: AssemblyCopyright("Copyright (c) bibica.net")]
 [assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 internal static class ZaloLauncher
 {
@@ -279,34 +281,12 @@ internal static class ZaloLauncher
         }
     }
 
-    private static void RedirectStartupRunKey(string appExe, string launcherExe)
-    {
-        try
-        {
-            using (var key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true))
-            {
-                if (key == null) return;
-                object valObj = key.GetValue("Zalo");
-                if (valObj == null) return;
-                string val = valObj.ToString();
-                int idx = val.IndexOf(appExe, StringComparison.OrdinalIgnoreCase);
-                if (idx >= 0)
-                {
-                    string updated = val.Substring(0, idx) + launcherExe + val.Substring(idx + appExe.Length);
-                    key.SetValue("Zalo", updated, RegistryValueKind.String);
-                }
-            }
-        }
-        catch { }
-    }
-
     [STAThread]
     private static int Main(string[] args)
     {
         string portableRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
         string regDir = Path.Combine(portableRoot, "Registry");
         string appExe = Path.Combine(portableRoot, "App", "Zalo.exe");
-        string launcherExe = Path.Combine(portableRoot, "Zalo.exe");
         string envScript = Path.Combine(regDir, "zalo_env.ps1");
         string errLog = Path.Combine(portableRoot, "Data", "last_error.log");
         string argStr = args.Length > 0 ? string.Join(" ", Array.ConvertAll(args, a => "\"" + a + "\"")) : "";
@@ -359,13 +339,7 @@ internal static class ZaloLauncher
 
             using (var appProc = Process.Start(new ProcessStartInfo { FileName = appExe, Arguments = argStr, UseShellExecute = false }))
             {
-                if (appProc != null)
-                {
-                    while (!appProc.WaitForExit(5000))
-                    {
-                        RedirectStartupRunKey(appExe, launcherExe);
-                    }
-                }
+                if (appProc != null) appProc.WaitForExit();
             }
 
             RunPowerShell(envScript, "Cleanup");
