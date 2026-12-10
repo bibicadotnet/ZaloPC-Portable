@@ -163,6 +163,9 @@ internal static class ZaloLauncher
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool DeleteFile(string lpFileName);
+
     private sealed class TimeoutWebClient : WebClient
     {
         private readonly int _timeoutMs;
@@ -380,6 +383,15 @@ internal static class ZaloLauncher
                     key.SetValue(AutostartValueName, exe, RegistryValueKind.String);
             }
         }
+        catch { }
+    }
+
+    // Remove the "downloaded from Internet" mark (Zone.Identifier stream) from this exe,
+    // so autostart at logon doesn't trigger a security warning popup.
+    // Win32 DeleteFile is required: .NET Framework File.Delete rejects paths containing ':'.
+    private static void UnblockSelf()
+    {
+        try { DeleteFile(Application.ExecutablePath + ":Zone.Identifier"); }
         catch { }
     }
 
@@ -638,6 +650,7 @@ internal static class ZaloLauncher
             }
 
             EnsureAutostart();
+            UnblockSelf();
 
             bool appExists = File.Exists(appExe);
             Version currentVer = GetShortVersion(appExe);
