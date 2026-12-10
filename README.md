@@ -16,18 +16,23 @@ Phiên bản Zalo PC chạy dạng Portable trên Windows, toàn bộ dữ liệ
 
 ## Cơ chế hoạt động
 
-Toàn bộ vòng đời mở/tắt được điều phối tuần tự bởi `Zalo.exe` (`Registry\ZaloLauncher.cs`) và `Registry\zalo_env.ps1`:
+Toàn bộ vòng đời mở/tắt được điều phối trực tiếp bên trong `Zalo.exe` (`Registry\ZaloLauncher.cs`) qua Win32 API:
 
 - **Chuyển hướng thư mục qua NTFS Junction:**
   - `%APPDATA%\ZaloData` → `Data\Roaming\ZaloData`
   - `%LOCALAPPDATA%\ZaloPC` → `Data\Local\ZaloPC`
   - `%USERPROFILE%\Documents\Zalo Received Files` → `Data\Documents\Zalo Received Files`
-- **Đồng bộ cấu hình & Registry:**
-  - Đồng bộ `%APPDATA%\zmeta.json`, `%APPDATA%\z_u.txt` ↔ `Data\Roaming\`
-  - Đồng bộ `HKCU\Software\vng.zalo.pc` ↔ `Registry\a.reg`
-- **An toàn khi tắt ngang / cập nhật:**
-  - Nếu phiên trước bị tắt ngang hoặc crash (`Data\.session_active` còn tồn tại trên cùng máy), lần chạy sau sẽ tự lưu ngược trạng thái mới hơn trên máy vào `Data\`/`Registry\` thay vì ghi đè bằng bản cũ.
-  - Khi thoát, launcher chờ toàn bộ tiến trình trong `App\` và `Data\Local\ZaloPC\` đóng hẳn mới tháo junction, khôi phục thư mục gốc trên máy (nếu có) và dọn `Start Menu\Programs\Zalo.lnk`, `HKCU\SOFTWARE\Classes\zalo`, `Run :: Zalo`.
+  - Junction được giữ lại sau khi thoát. Nếu junction trỏ sai chỗ (đổi ổ đĩa, đổi thư mục) hoặc trỏ vào ổ không còn tồn tại, lần chạy sau sẽ tự xóa và tạo lại.
+  - Nếu thư mục gốc trên máy đang là thư mục thật, lần chạy đầu sẽ đổi tên thành `*_bak` và không khôi phục lại.
+- **Đồng bộ cấu hình & Registry** (junction chỉ áp dụng cho thư mục, không dùng được cho từng file hay registry nên phải copy):
+  - Khi mở: copy `Data\Roaming\zmeta.json`, `z_u.txt` → `%APPDATA%\`; xóa key cũ rồi import `Registry\a.reg` vào `HKCU\Software\vng.zalo.pc`.
+  - Khi thoát: copy hai file về `Data\Roaming\` và export `HKCU\Software\vng.zalo.pc` về `Registry\a.reg`.
+  - Các bản sao lưu được ghi qua file `.tmp` rồi mới thay thế, nên mất điện giữa lúc ghi không làm hỏng bản cũ.
+- **An toàn khi tắt ngang / mất điện / cập nhật:**
+  - Khi mở, launcher tạo `Data\.session_active`; chỉ xóa file này ở bước cuối cùng khi thoát. Trước bước đó launcher không xóa dữ liệu người dùng nào trên máy.
+  - Nếu `Data\.session_active` còn tồn tại trên cùng máy và cùng tài khoản Windows (phiên trước bị tắt ngang hoặc crash), lần chạy sau lấy bản mới hơn đang có trên máy lưu ngược vào `Data\` và `Registry\`. Nếu trên máy không còn file hoặc key đó thì nạp lại từ `Data\` và `a.reg`.
+  - Khi thoát, launcher chờ toàn bộ tiến trình trong `App\` và `Data\Local\ZaloPC\` đóng hẳn rồi mới lưu, sau đó dọn `Start Menu\Programs\Zalo.lnk`, `HKCU\SOFTWARE\Classes\zalo`, `Run :: Zalo`.
+- **Không dọn máy khi thoát:** bản này dành cho dùng thường xuyên trên một máy, nên sau khi thoát trên máy vẫn còn 3 junction, `%APPDATA%\zmeta.json`, `%APPDATA%\z_u.txt` và key `HKCU\Software\vng.zalo.pc`. Dữ liệu thật nằm trong `Data\` và `Registry\`.
 
 ## Lưu ý khi chuyển sang máy Windows khác
 
@@ -36,17 +41,17 @@ Toàn bộ vòng đời mở/tắt được điều phối tuần tự bởi `Za
 
 ## Cấu trúc dự án & Build
 
-- `Zalo.exe` — Launcher GUI biên dịch từ `Registry\ZaloLauncher.cs` và `Registry\zalo.ico`
+- `Zalo.exe` — Launcher GUI biên dịch từ `Registry\ZaloLauncher.cs`, `Registry\zalo.ico` và `Registry\app.manifest`
 - `add_to_startup.bat` — Thêm `Zalo.exe` vào Startup của Windows
-- `Registry\zalo_env.ps1` — Script xử lý `Setup`, `Verify`, `Cleanup`
 - `Registry\a.reg` — Lưu khóa `HKCU\Software\vng.zalo.pc`
-- `.github\workflows\setup.yml` — Tự động build `Zalo.exe` trên `windows-latest` và đóng gói `ZaloPC.Portable.zip`
+- `.github\workflows\setup.yml` — Tự động build `Zalo.exe` trên `windows-latest`, đóng gói `ZaloPC.Portable.zip`, đưa lên release `setup` và quét VirusTotal (cần secret `VT_API_KEY`, link báo cáo được ghi vào release notes)
 
 Lệnh biên dịch thủ công trên Windows (.NET Framework 4.x):
 
 ```powershell
 & "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ `
   /win32icon:"Registry\zalo.ico" `
+  /win32manifest:"Registry\app.manifest" `
   /reference:System.IO.Compression.FileSystem.dll `
   /reference:System.Web.Extensions.dll `
   /out:"Zalo.exe" `

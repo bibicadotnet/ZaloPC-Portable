@@ -1,26 +1,168 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 [assembly: AssemblyTitle("ZaloPC Portable Launcher")]
 [assembly: AssemblyCompany("bibica.net")]
 [assembly: AssemblyProduct("ZaloPC Portable")]
 [assembly: AssemblyCopyright("Copyright (c) bibica.net")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
+
+internal static class JunctionHelper
+{
+    private const uint GENERIC_WRITE = 0x40000000;
+    private const uint GENERIC_READ = 0x80000000;
+    private const uint FILE_SHARE_READ = 0x00000001;
+    private const uint FILE_SHARE_WRITE = 0x00000002;
+    private const uint FILE_SHARE_DELETE = 0x00000004;
+    private const uint OPEN_EXISTING = 3;
+    private const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
+    private const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
+    private const uint FSCTL_SET_REPARSE_POINT = 0x000900A4;
+    private const uint FSCTL_GET_REPARSE_POINT = 0x000900A8;
+    private const uint IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFile(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(
+        SafeFileHandle hDevice,
+        uint dwIoControlCode,
+        byte[] lpInBuffer,
+        int nInBufferSize,
+        byte[] lpOutBuffer,
+        int nOutBufferSize,
+        out int lpBytesReturned,
+        IntPtr lpOverlapped);
+
+    public static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static string GetTarget(string junctionPath)
+    {
+        if (!IsReparsePoint(junctionPath)) return null;
+        using (SafeFileHandle handle = CreateFile(
+            junctionPath,
+            GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            IntPtr.Zero,
+            OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+            IntPtr.Zero))
+        {
+            if (handle.IsInvalid) return null;
+            byte[] outBuf = new byte[16384];
+            int bytesReturned;
+            if (!DeviceIoControl(handle, FSCTL_GET_REPARSE_POINT, null, 0, outBuf, outBuf.Length, out bytesReturned, IntPtr.Zero))
+                return null;
+
+            uint tag = BitConverter.ToUInt32(outBuf, 0);
+            if (tag != IO_REPARSE_TAG_MOUNT_POINT) return null;
+
+            ushort subOffset = BitConverter.ToUInt16(outBuf, 8);
+            ushort subLen = BitConverter.ToUInt16(outBuf, 10);
+            string target = Encoding.Unicode.GetString(outBuf, 16 + subOffset, subLen);
+            if (target.StartsWith(@"\??\", StringComparison.Ordinal))
+                target = target.Substring(4);
+            return target.TrimEnd('\\');
+        }
+    }
+
+    public static void Create(string junctionPath, string targetDir)
+    {
+        string fullTarget = Path.GetFullPath(targetDir).TrimEnd('\\');
+        Directory.CreateDirectory(fullTarget);
+        Directory.CreateDirectory(junctionPath);
+
+        byte[] subBytes = Encoding.Unicode.GetBytes(@"\??\" + fullTarget);
+        byte[] printBytes = Encoding.Unicode.GetBytes(fullTarget);
+        ushort reparseDataLen = (ushort)(8 + subBytes.Length + 2 + printBytes.Length + 2);
+        byte[] inBuf = new byte[8 + reparseDataLen];
+
+        using (var ms = new MemoryStream(inBuf))
+        using (var bw = new BinaryWriter(ms))
+        {
+            bw.Write(IO_REPARSE_TAG_MOUNT_POINT);
+            bw.Write(reparseDataLen);
+            bw.Write((ushort)0);
+            bw.Write((ushort)0);
+            bw.Write((ushort)subBytes.Length);
+            bw.Write((ushort)(subBytes.Length + 2));
+            bw.Write((ushort)printBytes.Length);
+            bw.Write(subBytes);
+            bw.Write((ushort)0);
+            bw.Write(printBytes);
+            bw.Write((ushort)0);
+        }
+
+        using (SafeFileHandle handle = CreateFile(
+            junctionPath,
+            GENERIC_WRITE,
+            0,
+            IntPtr.Zero,
+            OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+            IntPtr.Zero))
+        {
+            if (handle.IsInvalid)
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot open directory for junction: " + junctionPath);
+
+            int bytesReturned;
+            if (!DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, inBuf, inBuf.Length, null, 0, out bytesReturned, IntPtr.Zero))
+            {
+                int err = Marshal.GetLastWin32Error();
+                try { Directory.Delete(junctionPath, false); } catch { }
+                throw new Win32Exception(err, "Failed to set junction: " + junctionPath);
+            }
+        }
+    }
+
+    public static void DeleteJunctionOnly(string junctionPath)
+    {
+        if (IsReparsePoint(junctionPath))
+            Directory.Delete(junctionPath, false);
+    }
+}
 
 internal static class ZaloLauncher
 {
     private const string Repo = "bibicadotnet/ZaloPC-Portable";
+    private const string ZaloRegSubKey = @"Software\vng.zalo.pc";
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
 
     private sealed class TimeoutWebClient : WebClient
     {
@@ -34,21 +176,314 @@ internal static class ZaloLauncher
         }
     }
 
-    private static int RunPowerShell(string scriptPath, string mode)
+    private sealed class FileMapping
+    {
+        public string Host;
+        public string Portable;
+    }
+
+    private sealed class JunctionMapping
+    {
+        public string Link;
+        public string Target;
+    }
+
+    private sealed class PortablePaths
+    {
+        public string PortableRoot;
+        public string DataRoot;
+        public string SessionFile;
+        public string RegFile;
+        public string ErrLog;
+        public string CurrentSessionId;
+        public FileMapping[] Files;
+        public JunctionMapping[] Junctions;
+    }
+
+    private static PortablePaths BuildPaths(string portableRoot)
+    {
+        string dataRoot = Path.Combine(portableRoot, "Data");
+        string regDir = Path.Combine(portableRoot, "Registry");
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (string.IsNullOrWhiteSpace(docs))
+            docs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents");
+
+        return new PortablePaths
+        {
+            PortableRoot = portableRoot,
+            DataRoot = dataRoot,
+            SessionFile = Path.Combine(dataRoot, ".session_active"),
+            RegFile = Path.Combine(regDir, "a.reg"),
+            ErrLog = Path.Combine(dataRoot, "last_error.log"),
+            CurrentSessionId = Environment.MachineName + "|" + Environment.UserName,
+            Files = new[]
+            {
+                new FileMapping
+                {
+                    Host = Path.Combine(appData, "zmeta.json"),
+                    Portable = Path.Combine(dataRoot, "Roaming", "zmeta.json")
+                },
+                new FileMapping
+                {
+                    Host = Path.Combine(appData, "z_u.txt"),
+                    Portable = Path.Combine(dataRoot, "Roaming", "z_u.txt")
+                }
+            },
+            Junctions = new[]
+            {
+                new JunctionMapping
+                {
+                    Link = Path.Combine(appData, "ZaloData"),
+                    Target = Path.Combine(dataRoot, "Roaming", "ZaloData")
+                },
+                new JunctionMapping
+                {
+                    Link = Path.Combine(localAppData, "ZaloPC"),
+                    Target = Path.Combine(dataRoot, "Local", "ZaloPC")
+                },
+                new JunctionMapping
+                {
+                    Link = Path.Combine(docs, "Zalo Received Files"),
+                    Target = Path.Combine(dataRoot, "Documents", "Zalo Received Files")
+                }
+            }
+        };
+    }
+
+    private static void WithRetry(Action action, int retries = 5, int delayMs = 500)
+    {
+        for (int i = 0; i < retries; i++)
+        {
+            try
+            {
+                action();
+                return;
+            }
+            catch
+            {
+                if (i == retries - 1) throw;
+                Thread.Sleep(delayMs);
+            }
+        }
+    }
+
+    private static int RunRegExe(string arguments)
     {
         var psi = new ProcessStartInfo
         {
-            FileName = "powershell.exe",
-            Arguments = string.Format("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{0}\" -Mode {1}", scriptPath, mode),
+            FileName = "reg.exe",
+            Arguments = arguments,
             UseShellExecute = false,
-            CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden
+            CreateNoWindow = true
         };
-        using (var proc = Process.Start(psi))
+        using (var p = Process.Start(psi))
         {
-            proc.WaitForExit();
-            return proc.ExitCode;
+            p.WaitForExit();
+            return p.ExitCode;
         }
+    }
+
+    private static bool RegistryKeyExists(string subKey)
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(subKey, false))
+            return k != null;
+    }
+
+    private static void DeleteRegistryKey(string subKey)
+    {
+        if (RegistryKeyExists(subKey))
+            Registry.CurrentUser.DeleteSubKeyTree(subKey, false);
+    }
+
+    private static void AtomicCopy(string src, string dest)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(dest));
+        string tmp = dest + ".tmp";
+        File.Copy(src, tmp, true);
+        if (File.Exists(dest))
+            File.Replace(tmp, dest, null);
+        else
+            File.Move(tmp, dest);
+    }
+
+    private static void ExportRegistryKey(string fullKey, string outFile)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(outFile));
+        string tmp = outFile + ".tmp";
+        if (File.Exists(tmp)) File.Delete(tmp);
+
+        int code = RunRegExe(string.Format("export \"{0}\" \"{1}\" /y", fullKey, tmp));
+        if (code == 0 && File.Exists(tmp) && new FileInfo(tmp).Length > 0)
+        {
+            if (File.Exists(outFile))
+                File.Replace(tmp, outFile, null);
+            else
+                File.Move(tmp, outFile);
+        }
+        else
+        {
+            try { File.Delete(tmp); } catch { }
+        }
+    }
+
+    private static void ImportRegistryKey(string inFile)
+    {
+        if (File.Exists(inFile))
+            RunRegExe(string.Format("import \"{0}\"", inFile));
+    }
+
+    private static bool IsJunctionValid(JunctionMapping j)
+    {
+        string target = JunctionHelper.GetTarget(j.Link);
+        return target != null && string.Equals(target, j.Target.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void SetupJunction(JunctionMapping j)
+    {
+        Directory.CreateDirectory(j.Target);
+        Directory.CreateDirectory(Path.GetDirectoryName(j.Link));
+
+        if (JunctionHelper.IsReparsePoint(j.Link))
+        {
+            if (IsJunctionValid(j)) return;
+            // Stale junction (drive letter changed, drive removed...): delete and recreate
+            WithRetry(() => JunctionHelper.DeleteJunctionOnly(j.Link));
+        }
+        else if (Directory.Exists(j.Link))
+        {
+            string bakPath = j.Link + "_bak";
+            WithRetry(() =>
+            {
+                if (Directory.Exists(bakPath))
+                    Directory.Delete(bakPath, true);
+                Directory.Move(j.Link, bakPath);
+            });
+        }
+
+        JunctionHelper.Create(j.Link, j.Target);
+        if (!IsJunctionValid(j))
+            throw new IOException("Failed to verify junction: " + j.Link + " -> " + j.Target);
+    }
+
+    private static void SetupPortableEnvironment(PortablePaths p)
+    {
+        Directory.CreateDirectory(p.DataRoot);
+        Directory.CreateDirectory(Path.Combine(p.DataRoot, "Roaming"));
+        Directory.CreateDirectory(Path.GetDirectoryName(p.RegFile));
+
+        // A leftover .session_active on the same machine means the previous session
+        // ended abnormally, so the data on the host is newer than the portable copy.
+        bool unclean = false;
+        if (File.Exists(p.SessionFile))
+        {
+            string prev = File.ReadAllText(p.SessionFile, Encoding.UTF8).Trim();
+            unclean = string.Equals(prev, p.CurrentSessionId, StringComparison.Ordinal);
+        }
+
+        foreach (var fm in p.Files)
+        {
+            if (unclean && File.Exists(fm.Host))
+                AtomicCopy(fm.Host, fm.Portable);
+            else if (File.Exists(fm.Portable))
+                AtomicCopy(fm.Portable, fm.Host);
+        }
+
+        if (unclean && RegistryKeyExists(ZaloRegSubKey))
+        {
+            ExportRegistryKey(@"HKCU\" + ZaloRegSubKey, p.RegFile);
+        }
+        else if (File.Exists(p.RegFile))
+        {
+            DeleteRegistryKey(ZaloRegSubKey);
+            ImportRegistryKey(p.RegFile);
+        }
+
+        foreach (var j in p.Junctions)
+            SetupJunction(j);
+
+        foreach (var j in p.Junctions)
+        {
+            if (!IsJunctionValid(j))
+                throw new IOException("Junction verification failed: " + j.Link);
+        }
+
+        File.WriteAllText(p.SessionFile, p.CurrentSessionId, Encoding.UTF8);
+    }
+
+    private static string TryGetProcessPath(Process proc)
+    {
+        try
+        {
+            var sb = new StringBuilder(1024);
+            int size = sb.Capacity;
+            if (QueryFullProcessImageName(proc.Handle, 0, sb, ref size))
+                return sb.ToString();
+        }
+        catch { }
+        return null;
+    }
+
+    private static void WaitPortableAppExit(PortablePaths p)
+    {
+        string appPrefix = Path.Combine(p.PortableRoot, "App").TrimEnd('\\') + "\\";
+        string zaloPcPrefix = Path.Combine(p.DataRoot, "Local", "ZaloPC").TrimEnd('\\') + "\\";
+
+        while (true)
+        {
+            bool anyRunning = false;
+            foreach (var proc in Process.GetProcesses())
+            {
+                using (proc)
+                {
+                    string exePath = TryGetProcessPath(proc);
+                    if (exePath != null && (
+                        exePath.StartsWith(appPrefix, StringComparison.OrdinalIgnoreCase) ||
+                        exePath.StartsWith(zaloPcPrefix, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        anyRunning = true;
+                        break;
+                    }
+                }
+            }
+            if (!anyRunning) break;
+            Thread.Sleep(500);
+        }
+        Thread.Sleep(500);
+    }
+
+    private static void CleanupPortableEnvironment(PortablePaths p)
+    {
+        WaitPortableAppExit(p);
+
+        // Only back up to portable; nothing is deleted from the host here.
+        // If power is lost midway, .session_active remains and the next run recovers from the host.
+        foreach (var fm in p.Files)
+        {
+            if (File.Exists(fm.Host))
+                AtomicCopy(fm.Host, fm.Portable);
+        }
+
+        if (RegistryKeyExists(ZaloRegSubKey))
+            ExportRegistryKey(@"HKCU\" + ZaloRegSubKey, p.RegFile);
+
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string lnk = Path.Combine(appData, @"Microsoft\Windows\Start Menu\Programs\Zalo.lnk");
+        try { if (File.Exists(lnk)) File.Delete(lnk); } catch { }
+        try { DeleteRegistryKey(@"SOFTWARE\Classes\zalo"); } catch { }
+        try
+        {
+            using (var runKey = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true))
+            {
+                if (runKey != null && runKey.GetValue("Zalo") != null)
+                    runKey.DeleteValue("Zalo", false);
+            }
+        }
+        catch { }
+
+        // Remove the session flag last: every step above is safe to repeat
+        try { if (File.Exists(p.SessionFile)) File.Delete(p.SessionFile); } catch { }
     }
 
     private static Version GetShortVersion(string appExe)
@@ -274,7 +709,6 @@ internal static class ZaloLauncher
                     );
                     return false;
                 }
-                // Non-fatal on update: continue launching existing App\Zalo.exe
                 return true;
             }
             return true;
@@ -285,11 +719,9 @@ internal static class ZaloLauncher
     private static int Main(string[] args)
     {
         string portableRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-        string regDir = Path.Combine(portableRoot, "Registry");
         string appExe = Path.Combine(portableRoot, "App", "Zalo.exe");
-        string envScript = Path.Combine(regDir, "zalo_env.ps1");
-        string errLog = Path.Combine(portableRoot, "Data", "last_error.log");
         string argStr = args.Length > 0 ? string.Join(" ", Array.ConvertAll(args, a => "\"" + a + "\"")) : "";
+        var paths = BuildPaths(portableRoot);
 
         bool createdNew;
         string mutexName = "Local\\ZaloPCPortable_" + portableRoot.ToLowerInvariant().GetHashCode().ToString("X8");
@@ -328,12 +760,24 @@ internal static class ZaloLauncher
                 }
             }
 
-            if (RunPowerShell(envScript, "Setup") != 0 || RunPowerShell(envScript, "Verify") != 0)
+            try
             {
-                string msg = File.Exists(errLog)
-                    ? File.ReadAllText(errLog)
-                    : "Failed to create portable folder junctions (ZaloData / ZaloPC may be locked on drive C). Please close all running Zalo processes and try again.";
-                MessageBox.Show(msg, "ZaloPC Portable", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                SetupPortableEnvironment(paths);
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    Directory.CreateDirectory(paths.DataRoot);
+                    File.WriteAllText(paths.ErrLog, "[" + DateTime.Now.ToString("o") + "] " + ex.ToString(), Encoding.UTF8);
+                }
+                catch { }
+                MessageBox.Show(
+                    "Failed to set up portable environment:\n\n" + ex.Message + "\n\nPlease close any running Zalo processes and try again.",
+                    "ZaloPC Portable",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
                 return 1;
             }
 
@@ -342,7 +786,19 @@ internal static class ZaloLauncher
                 if (appProc != null) appProc.WaitForExit();
             }
 
-            RunPowerShell(envScript, "Cleanup");
+            try
+            {
+                CleanupPortableEnvironment(paths);
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    Directory.CreateDirectory(paths.DataRoot);
+                    File.WriteAllText(paths.ErrLog, "[" + DateTime.Now.ToString("o") + "] Cleanup: " + ex.ToString(), Encoding.UTF8);
+                }
+                catch { }
+            }
         }
 
         return 0;

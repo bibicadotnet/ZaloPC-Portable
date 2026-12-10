@@ -33,6 +33,7 @@ jobs:
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           & $csc /nologo /target:winexe /optimize+ `
             /win32icon:"Registry\zalo.ico" `
+            /win32manifest:"Registry\app.manifest" `
             /reference:System.IO.Compression.FileSystem.dll `
             /reference:System.Web.Extensions.dll `
             /out:"Zalo.exe" `
@@ -44,7 +45,6 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path "ZaloPC Portable\Registry" -Force | Out-Null
           Copy-Item "Registry\a.reg" "ZaloPC Portable\Registry\"
-          Copy-Item "Registry\zalo_env.ps1" "ZaloPC Portable\Registry\"
           Copy-Item "add_to_startup.bat" "ZaloPC Portable\"
           Copy-Item "Zalo.exe" "ZaloPC Portable\"
 
