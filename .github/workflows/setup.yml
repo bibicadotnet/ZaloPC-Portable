@@ -10,6 +10,16 @@ on:
       - '.github/workflows/setup.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: setup-release
+  cancel-in-progress: false
+
+env:
+  TAG: setup
+
 jobs:
   build:
     runs-on: windows-latest
@@ -48,10 +58,50 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload setup ZaloPC.Portable.zip --clobber
+          gh release upload $env:TAG ZaloPC.Portable.zip --clobber
           if ($LASTEXITCODE -ne 0) {
-            gh release create setup ZaloPC.Portable.zip `
+            gh release create $env:TAG ZaloPC.Portable.zip `
               --title "ZaloPC Portable Setup" `
               --notes "" `
               --target main
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
+      - name: Scan with VirusTotal
+        id: vt
+        uses: crazy-max/ghaction-virustotal@v4
+        with:
+          vt_api_key: ${{ secrets.VT_API_KEY }}
+          files: |
+            Zalo.exe
+            ZaloPC.Portable.zip
+
+      - name: Add VirusTotal links to release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VT_ANALYSIS: ${{ steps.vt.outputs.analysis }}
+        run: |
+          # Parse "path=url,path=url" output into markdown list items
+          $lines = @()
+          foreach ($item in $env:VT_ANALYSIS -split ',') {
+            if ([string]::IsNullOrWhiteSpace($item)) { continue }
+            $idx  = $item.IndexOf('=')
+            $file = Split-Path ($item.Substring(0, $idx)) -Leaf
+            $url  = $item.Substring($idx + 1)
+            $lines += "- [$file]($url)"
+          }
+
+          # Wrap the section in HTML comment markers so reruns can replace it
+          $section = "<!-- vt-start -->`n### VirusTotal scan`n" + ($lines -join "`n") + "`n<!-- vt-end -->"
+
+          $body = gh release view $env:TAG --json body --jq .body
+          if ($null -eq $body) { $body = "" }
+
+          # Remove any previous VirusTotal section before appending the new one
+          $body = [regex]::Replace($body, '(?s)\s*<!-- vt-start -->.*?<!-- vt-end -->', '')
+          $body = $body.TrimEnd() + "`n`n" + $section + "`n"
+
+          Set-Content -Path notes.md -Value $body -Encoding utf8
+          gh release edit $env:TAG --notes-file notes.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
