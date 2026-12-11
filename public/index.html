@@ -8,84 +8,187 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230058DB'/%3E%3Cpath d='M9 10h14l-9 12h9' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 :root {
-  --paper: #f4f7fc;
-  --ink: #12213f;
-  --muted: #55657f;
-  --line: #d3dcec;
-  --well: #e8eefa;
+  --bg: #f4f7fc;
+  --card: #ffffff;
+  --ink: #0f172a;
+  --muted: #475569;
+  --line: #e2e8f0;
+  --well: #f8fafc;
   --accent: #0058db;
+  --accent-hover: #0046b0;
+  --accent-soft: #eff6ff;
   --on-accent: #ffffff;
+  --shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.06);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #0d1424;
-    --ink: #e6ecf8;
-    --muted: #93a1bd;
-    --line: #26324d;
-    --well: #141d33;
-    --accent: #4a94ff;
-    --on-accent: #0d1424;
+    --bg: #0b1120;
+    --card: #111827;
+    --ink: #f1f5f9;
+    --muted: #94a3b8;
+    --line: #1e293b;
+    --well: #0f172a;
+    --accent: #3b82f6;
+    --accent-hover: #60a5fa;
+    --accent-soft: rgba(59, 130, 246, 0.12);
+    --on-accent: #ffffff;
+    --shadow: 0 4px 24px -2px rgba(0, 0, 0, 0.4);
   }
 }
 * { box-sizing: border-box; }
-html { background: var(--paper); color: var(--ink); }
+html { background: var(--bg); color: var(--ink); }
 body {
   margin: 0;
   min-height: 100vh;
   display: grid;
   align-content: center;
-  padding: 3rem 1.25rem;
-  font: 1rem/1.65 system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  padding: 2.5rem 1.25rem;
+  font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
-main { width: 100%; max-width: 34rem; margin: 0 auto; }
+main {
+  width: 100%;
+  max-width: 38rem;
+  margin: 0 auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 2.25rem;
+  box-shadow: var(--shadow);
+}
+header {
+  margin-bottom: 1.75rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+.title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
 h1 {
-  margin: 0 0 1rem;
-  font-size: clamp(2.1rem, 7vw, 3.1rem);
-  line-height: 1.05;
+  margin: 0;
+  font-size: clamp(1.85rem, 5vw, 2.35rem);
+  line-height: 1.1;
   letter-spacing: -0.025em;
   font-weight: 750;
 }
-p { margin: 0 0 1.25rem; }
-.lead { font-size: 1.125rem; }
+.lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 1.025rem;
+}
+.badge {
+  display: inline-block;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.badge:empty { display: none; }
+section { margin-bottom: 1.75rem; }
+h2 {
+  margin: 0 0 0.75rem;
+  font-size: 0.8125rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  font-weight: 700;
+}
 .tree {
-  margin: 1.75rem 0;
+  margin: 0;
   padding: 1rem 1.25rem;
   overflow-x: auto;
   background: var(--well);
+  border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  font: 0.875rem/1.7 ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace;
+  border-radius: 0.5rem;
+  font: 0.875rem/1.75 ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace;
   color: var(--ink);
 }
 .tree span { color: var(--muted); }
+.steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.steps li::marker {
+  color: var(--accent);
+  font-weight: 600;
+}
+code {
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.3rem;
+  background: var(--well);
+  border: 1px solid var(--line);
+  font: 0.875em ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+.cta { margin: 2rem 0 0; }
 .btn {
-  display: inline-block;
-  padding: 0.8rem 1.4rem;
-  border-radius: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0.875rem 1.5rem;
+  border-radius: 0.6rem;
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 650;
   text-decoration: none;
+  transition: background-color 0.15s ease;
 }
-.btn:hover { filter: brightness(1.08); }
+.btn:hover { background: var(--accent-hover); }
 a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.note { margin: 1.25rem 0 0; color: var(--muted); font-size: 0.9375rem; }
-footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.875rem; }
+footer {
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
 footer p { margin: 0; }
-footer a { color: inherit; }
+footer a { color: var(--accent); text-decoration: none; font-weight: 500; }
+footer a:hover { text-decoration: underline; }
+@media (max-width: 480px) {
+  main { padding: 1.5rem; }
+}
 </style>
 </head>
 <body>
 <main>
-  <h1>ZaloPC Portable</h1>
-  <p class="lead">Chạy Zalo PC từ một thư mục riêng. Không cần cài đặt, không cần quyền Administrator. Tin nhắn, ảnh và tệp nằm trọn trong thư mục, sao lưu hay chuyển máy chỉ cần copy.</p>
+  <header>
+    <div class="title-row">
+      <h1>ZaloPC Portable</h1>
+      <span class="badge" id="ver"></span>
+    </div>
+    <p class="lead">Chạy Zalo PC trực tiếp từ một thư mục độc lập: không cần cài đặt, không cần quyền Administrator, toàn bộ dữ liệu gói gọn bên trong để dễ dàng sao lưu hoặc chuyển máy.</p>
+  </header>
 
-<pre class="tree">ZaloPC Portable\
-├─ Zalo.exe   <span>tự tải và cập nhật Zalo</span>
-├─ App\       <span>ZaloPC bản mới nhất</span>
-└─ Data\      <span>tin nhắn, ảnh, tệp nhận</span></pre>
+  <section>
+    <h2>Cấu trúc thư mục</h2>
+<pre class="tree">ZaloPC Portable
+├─ Zalo.exe   <span># Tự tải và cập nhật Zalo</span>
+├─ App        <span># ZaloPC bản mới nhất</span>
+└─ Data       <span># Tin nhắn, ảnh, tệp đã nhận</span></pre>
+  </section>
 
-  <a class="btn" href="/setup/ZaloPC.Portable.zip">Tải ZaloPC.Portable.zip</a>
-  <p class="note">Giải nén vào ổ D hoặc E rồi chạy Zalo.exe. Sang máy mới, copy thư mục và quét QR đăng nhập lại một lần.<span id="ver"></span></p>
+  <section>
+    <h2>Hướng dẫn sử dụng</h2>
+    <ol class="steps">
+      <li>Tải <code>ZaloPC.Portable.zip</code> bên dưới.</li>
+      <li>Giải nén sang ổ khác (tránh ổ <code>C</code>) rồi chạy <code>Zalo.exe</code>.</li>
+      <li>Sang máy mới: copy thư mục và quét QR đăng nhập lại.</li>
+    </ol>
+  </section>
+
+  <div class="cta">
+    <a class="btn" href="/setup/ZaloPC.Portable.zip">Tải ZaloPC.Portable.zip</a>
+  </div>
 
   <footer>
     <p><a href="https://github.com/bibicadotnet/ZaloPC-Portable">Mã nguồn và hướng dẫn chi tiết trên GitHub</a>. Dự án cá nhân, không liên kết với VNG hay Zalo.</p>
@@ -96,7 +199,7 @@ fetch('/latest-versions.json', { cache: 'no-cache' })
   .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
   .then(function (j) {
     if (j && /^\d+(\.\d+)+$/.test(j.version)) {
-      document.getElementById('ver').textContent = ' Bản Zalo mới nhất: ' + j.version + '.';
+      document.getElementById('ver').textContent = 'Bản mới nhất: ' + j.version;
     }
   })
   .catch(function () {});
