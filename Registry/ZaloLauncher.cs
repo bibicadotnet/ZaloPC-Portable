@@ -9,6 +9,7 @@ using System.Net;
 using System.Net.Cache;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -20,8 +21,8 @@ using Microsoft.Win32.SafeHandles;
 [assembly: AssemblyCompany("bibica.net")]
 [assembly: AssemblyProduct("ZaloPC Portable")]
 [assembly: AssemblyCopyright("Copyright (c) bibica.net")]
-[assembly: AssemblyVersion("2.0.1.0")]
-[assembly: AssemblyFileVersion("2.0.1.0")]
+[assembly: AssemblyVersion("2.0.2.0")]
+[assembly: AssemblyFileVersion("2.0.2.0")]
 
 internal static class JunctionHelper
 {
@@ -476,6 +477,89 @@ internal static class ZaloLauncher
         }
     }
 
+    // ---- Launcher self-update -------------------------------------------------
+    // Windows lets us RENAME a running exe but not overwrite it, so:
+    //   Zalo.exe -> Zalo.exe.old, Zalo.exe.new -> Zalo.exe, relaunch, delete .old on next start.
+    // The new exe is only accepted if its SHA-256 matches the one published in launcher.json.
+    private const long MaxLauncherSize = 2L * 1024 * 1024;
+
+    private static void CleanupOldLauncher()
+    {
+        try
+        {
+            string old = Application.ExecutablePath + ".old";
+            if (File.Exists(old)) File.Delete(old);
+            string tmp = Application.ExecutablePath + ".new";
+            if (File.Exists(tmp)) File.Delete(tmp);
+        }
+        catch { }
+    }
+
+    // Returns true if Zalo.exe was replaced and the caller must relaunch it.
+    private static bool TrySelfUpdate()
+    {
+        string tmp = null;
+        try
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            string self = Application.ExecutablePath;
+            Version current = Assembly.GetExecutingAssembly().GetName().Version;
+
+            string json;
+            using (var wc = new TimeoutWebClient(4000))
+            {
+                wc.Headers.Add("User-Agent", "ZaloPC-Portable-Launcher");
+                wc.CachePolicy = new RequestCachePolicy(RequestCacheLevel.BypassCache);
+                json = wc.DownloadString(BaseUrl + "/launcher.json");
+            }
+
+            Version latest;
+            string file = JsonString(json, "file");
+            string sha = JsonString(json, "sha256");
+            if (!Version.TryParse(JsonString(json, "version"), out latest) ||
+                string.IsNullOrEmpty(file) || string.IsNullOrEmpty(sha))
+                return false;
+            if (latest <= current) return false; // also prevents downgrade / update loops
+
+            tmp = self + ".new";
+            if (File.Exists(tmp)) File.Delete(tmp);
+            using (var wc = new TimeoutWebClient(15000))
+            {
+                wc.Headers.Add("User-Agent", "ZaloPC-Portable-Launcher");
+                wc.DownloadFile(BaseUrl + "/setup/" + Uri.EscapeDataString(file), tmp);
+            }
+
+            byte[] data = File.ReadAllBytes(tmp);
+            if (data.Length < 1024 || data.Length > MaxLauncherSize || data[0] != (byte)'M' || data[1] != (byte)'Z')
+                throw new InvalidDataException("Invalid launcher download.");
+
+            string actual;
+            using (var h = SHA256.Create())
+                actual = BitConverter.ToString(h.ComputeHash(data)).Replace("-", "");
+            if (!string.Equals(actual, sha, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Launcher checksum mismatch.");
+
+            string old = self + ".old";
+            if (File.Exists(old)) File.Delete(old);
+            File.Move(self, old);
+            try
+            {
+                File.Move(tmp, self);
+            }
+            catch
+            {
+                try { File.Move(old, self); } catch { }
+                throw;
+            }
+            return true;
+        }
+        catch
+        {
+            try { if (tmp != null && File.Exists(tmp)) File.Delete(tmp); } catch { }
+            return false; // offline / any error: just keep running the current launcher
+        }
+    }
+
     private static bool DownloadAndInstallZalo(string portableRoot, string appExe, Version latestVer, string zipUrl, bool isFirstInstall)
     {
         Application.EnableVisualStyles();
@@ -618,6 +702,21 @@ internal static class ZaloLauncher
             {
                 if (File.Exists(appExe))
                     Process.Start(new ProcessStartInfo { FileName = appExe, Arguments = argStr, UseShellExecute = true });
+                return 0;
+            }
+
+            CleanupOldLauncher();
+            if (TrySelfUpdate())
+            {
+                // Close our handle on the named mutex first, otherwise the new
+                // process would think another instance is running and just exit.
+                try { mutex.ReleaseMutex(); } catch { }
+                mutex.Close();
+                try
+                {
+                    Process.Start(new ProcessStartInfo { FileName = Application.ExecutablePath, Arguments = argStr, UseShellExecute = true });
+                }
+                catch { }
                 return 0;
             }
 

@@ -2,8 +2,8 @@ export default {
     async fetch(request, env) {
         let url = new URL(request.url);
         
-        // Chỉ proxy khi path kết thúc bằng .zip
-        if (url.pathname.endsWith('.zip')) {
+        // Chỉ proxy khi path kết thúc bằng .zip hoặc .exe
+        if (url.pathname.endsWith('.zip') || url.pathname.endsWith('.exe')) {
             let targetUrl = new URL(`https://github.com/bibicadotnet/ZaloPC-Portable/releases/download${url.pathname}${url.search}`);
             
             let newRequest = new Request(targetUrl, {
