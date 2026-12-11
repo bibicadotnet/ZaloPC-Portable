@@ -13,12 +13,6 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      # Phai tat autocrlf TRUOC checkout, neu khong working tree la CRLF con index la LF
-      # -> git bao "unstaged changes" va `git pull --rebase` bi tu choi
-      - name: Tat autocrlf
-        shell: pwsh
-        run: git config --global core.autocrlf false
-
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -153,11 +147,13 @@ jobs:
             --title $tag `
             --notes "Tu dong dong goi tu winget-pkgs (VNGCorp.Zalo ${{ steps.winget.outputs.version }})."
 
-      - name: Cập nhật public/latest-versions.json
+      - name: Cập nhật latest-versions.json (upload vào release "setup")
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Khong commit vao repo: upload len release "setup", _worker.js se proxy /latest-versions.json toi day
           $version = "${{ steps.winget.outputs.version }}"
-          $path = "public/latest-versions.json"
 
           $json = [ordered]@{
             version = $version
@@ -165,26 +161,12 @@ jobs:
             file    = "Zalo-$version.zip"
           } | ConvertTo-Json
           $json = $json.Replace("`r`n", "`n") + "`n"
+          [System.IO.File]::WriteAllText((Join-Path $PWD "latest-versions.json"), $json, (New-Object System.Text.UTF8Encoding $false))
 
-          New-Item -ItemType Directory -Path "public" -Force | Out-Null
-          [System.IO.File]::WriteAllText((Join-Path $PWD $path), $json, (New-Object System.Text.UTF8Encoding $false))
-
-          # Tat autocrlf de LF/CRLF khong bi tinh la "thay doi" tren windows-latest
-          git config core.autocrlf false
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          # Chi commit khi noi dung thay doi, Cloudflare Pages se tu deploy lai
-          git add $path
-          git diff --cached --quiet -- $path
-          if ($LASTEXITCODE -eq 0) {
-            Write-Host "latest-versions.json da la $version, khong can commit."
-            exit 0
+          gh release upload setup latest-versions.json --clobber --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) {
+            # Release "setup" chua ton tai (setup.yml chua chay lan nao) -> tao
+            gh release create setup latest-versions.json --repo $env:GITHUB_REPOSITORY `
+              --title "ZaloPC Portable Setup" --notes ""
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-
-          git commit -m "chore: update latest-versions.json to $version"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git pull --rebase origin ${{ github.ref_name }}
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git push origin HEAD:${{ github.ref_name }}
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -45,11 +45,11 @@ Toàn bộ vòng đời mở/tắt được điều phối trực tiếp bên tr
 
 - `Zalo.exe`: launcher GUI biên dịch từ `Registry\ZaloLauncher.cs`, `Registry\zalo.ico` và `Registry\app.manifest`.
 - `.github\workflows\setup.yml`: tự động build `Zalo.exe` trên `windows-latest`, đóng gói `ZaloPC.Portable.zip`, đưa lên release `setup` và quét VirusTotal (cần secret `VT_API_KEY`, link báo cáo được ghi vào release notes).
-- `.github\workflows\main.yml`: mỗi 6 giờ kiểm tra phiên bản Zalo mới trên winget-pkgs, nếu chưa có release tương ứng thì tự đóng gói và tạo release `Zalo-x.y.z`, đồng thời cập nhật `public\latest-versions.json` để launcher biết bản mới nhất.
+- `.github\workflows\main.yml`: mỗi 6 giờ kiểm tra phiên bản Zalo mới trên winget-pkgs, nếu chưa có release tương ứng thì tự đóng gói và tạo release `Zalo-x.y.z`, đồng thời upload `latest-versions.json` lên release `setup` để launcher biết bản mới nhất.
 - `public\`: trang Cloudflare Pages tại `zalo.bibica.net` (Build command để trống, Build output directory là `public`).
   - `index.html`: trang giới thiệu và link tải.
   - `_worker.js`: chuyển tiếp các đường dẫn `.zip` tới GitHub Releases.
-  - `latest-versions.json`: do `main.yml` tạo ra, không sửa tay.
+  - `latest-versions.json` và `launcher.json` không nằm trong repo: `main.yml` / `setup.yml` upload lên release `setup`, `_worker.js` chuyển tiếp `/latest-versions.json` và `/launcher.json` tới đó (không commit nên không bị lệch khi push từ máy).
 
 Lệnh biên dịch thủ công trên Windows (.NET Framework 4.x):
 
