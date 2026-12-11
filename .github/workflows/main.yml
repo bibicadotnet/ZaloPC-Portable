@@ -163,15 +163,19 @@ jobs:
           New-Item -ItemType Directory -Path "public" -Force | Out-Null
           [System.IO.File]::WriteAllText((Join-Path $PWD $path), $json, (New-Object System.Text.UTF8Encoding $false))
 
+          # Tat autocrlf de LF/CRLF khong bi tinh la "thay doi" tren windows-latest
+          git config core.autocrlf false
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           # Chi commit khi noi dung thay doi, Cloudflare Pages se tu deploy lai
-          if (-not (git status --porcelain -- $path)) {
+          git add $path
+          git diff --cached --quiet -- $path
+          if ($LASTEXITCODE -eq 0) {
             Write-Host "latest-versions.json da la $version, khong can commit."
             exit 0
           }
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add $path
           git commit -m "chore: update latest-versions.json to $version"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git pull --rebase origin ${{ github.ref_name }}
