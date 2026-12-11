@@ -7,8 +7,8 @@ export default {
             return fetch(`https://github.com/bibicadotnet/ZaloPC-Portable/releases/download/setup${url.pathname}`);
         }
 
-        // Chỉ proxy khi path kết thúc bằng .zip hoặc .exe
-        if (url.pathname.endsWith('.zip') || url.pathname.endsWith('.exe')) {
+        // Chỉ proxy khi path kết thúc bằng .zip, .exe hoặc .dll (version.dll được tải theo hash)
+        if (url.pathname.endsWith('.zip') || url.pathname.endsWith('.exe') || url.pathname.endsWith('.dll')) {
             let targetUrl = new URL(`https://github.com/bibicadotnet/ZaloPC-Portable/releases/download${url.pathname}${url.search}`);
             
             let newRequest = new Request(targetUrl, {
