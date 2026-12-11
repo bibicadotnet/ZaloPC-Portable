@@ -13,6 +13,12 @@ jobs:
     runs-on: windows-latest
 
     steps:
+      # Phai tat autocrlf TRUOC checkout, neu khong working tree la CRLF con index la LF
+      # -> git bao "unstaged changes" va `git pull --rebase` bi tu choi
+      - name: Tat autocrlf
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
       - name: Checkout
         uses: actions/checkout@v4
 

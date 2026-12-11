@@ -65,7 +65,10 @@ jobs:
 
       - name: Publish launcher.json (launcher self-update manifest)
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Khong commit vao repo: upload len release "setup", _worker.js se proxy /launcher.json toi day
           $src = Get-Content "Registry\ZaloLauncher.cs" -Raw
           $m = [regex]::Match($src, 'AssemblyVersion\("([0-9.]+)"\)')
           if (-not $m.Success) { throw "Khong doc duoc AssemblyVersion trong ZaloLauncher.cs" }
@@ -76,25 +79,9 @@ jobs:
             sha256  = (Get-FileHash "Zalo.exe" -Algorithm SHA256).Hash
           } | ConvertTo-Json
           $json = $json.Replace("`r`n", "`n") + "`n"
+          [System.IO.File]::WriteAllText((Join-Path $PWD "launcher.json"), $json, (New-Object System.Text.UTF8Encoding $false))
 
-          New-Item -ItemType Directory -Path "public" -Force | Out-Null
-          $path = "public/launcher.json"
-          [System.IO.File]::WriteAllText((Join-Path $PWD $path), $json, (New-Object System.Text.UTF8Encoding $false))
-
-          git config core.autocrlf false
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add $path
-          git diff --cached --quiet -- $path
-          if ($LASTEXITCODE -eq 0) {
-            Write-Host "launcher.json khong doi."
-            exit 0
-          }
-          git commit -m "chore: update launcher.json to $($m.Groups[1].Value)"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git pull --rebase origin ${{ github.ref_name }}
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git push origin HEAD:${{ github.ref_name }}
+          gh release upload $env:TAG launcher.json --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Scan with VirusTotal
