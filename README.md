@@ -30,7 +30,7 @@ Toàn bộ vòng đời mở/tắt được điều phối trực tiếp bên tr
   - `%LOCALAPPDATA%\ZaloPC` → `Data\Local\ZaloPC`
   - `%USERPROFILE%\Documents\Zalo Received Files` → `Data\Documents\Zalo Received Files`
   - Junction được giữ lại sau khi thoát. Nếu junction trỏ sai chỗ (đổi ổ đĩa, đổi thư mục) hoặc trỏ vào ổ không còn tồn tại, lần chạy sau sẽ tự xóa và tạo lại.
-  - Nếu thư mục gốc trên máy đang là thư mục thật, lần chạy đầu sẽ đổi tên thành `*_bak` và không khôi phục lại.
+  - Nếu thư mục gốc trên máy đang là thư mục thật, lần chạy đầu sẽ đổi tên thành `*_bak` và không khôi phục lại. Nếu `*_bak` đã tồn tại thì dùng tên `*_bak_yyyyMMdd_HHmmss`, không xóa bản sao lưu nào.
 - Tắt ngang / mất điện / cập nhật: Zalo ghi dữ liệu trực tiếp vào `Data\` thông qua các junction nên không có bước đồng bộ hay khôi phục nào cần chạy. Lần mở sau chỉ kiểm tra junction và tạo lại nếu cần.
 - Dọn các mục Zalo tự đăng ký: khi mở và khi thoát, launcher xóa `Start Menu\Programs\Zalo.lnk`, `HKCU\SOFTWARE\Classes\zalo`, `Run :: Zalo`. Chạy cả lúc mở để dọn nốt nếu phiên trước bị tắt ngang.
 - Khi thoát: launcher chờ toàn bộ tiến trình trong `App\` và `Data\Local\ZaloPC\` đóng hẳn rồi mới dọn.

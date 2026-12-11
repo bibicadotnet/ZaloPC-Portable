@@ -21,8 +21,8 @@ using Microsoft.Win32.SafeHandles;
 [assembly: AssemblyCompany("bibica.net")]
 [assembly: AssemblyProduct("ZaloPC Portable")]
 [assembly: AssemblyCopyright("Copyright (c) bibica.net")]
-[assembly: AssemblyVersion("2.0.2.0")]
-[assembly: AssemblyFileVersion("2.0.2.0")]
+[assembly: AssemblyVersion("2.0.3.0")]
+[assembly: AssemblyFileVersion("2.0.3.0")]
 
 internal static class JunctionHelper
 {
@@ -276,13 +276,13 @@ internal static class ZaloLauncher
         }
         else if (Directory.Exists(j.Link))
         {
+            // Never delete an existing backup: pick a new name instead
             string bakPath = j.Link + "_bak";
-            WithRetry(() =>
-            {
-                if (Directory.Exists(bakPath))
-                    Directory.Delete(bakPath, true);
-                Directory.Move(j.Link, bakPath);
-            });
+            if (Directory.Exists(bakPath))
+                bakPath = j.Link + "_bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            while (Directory.Exists(bakPath))
+                bakPath += "_x";
+            WithRetry(() => Directory.Move(j.Link, bakPath));
         }
 
         JunctionHelper.Create(j.Link, j.Target);
@@ -307,17 +307,27 @@ internal static class ZaloLauncher
         RemoveZaloSelfRegistration();
     }
 
-    private static string TryGetProcessPath(Process proc)
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
+
+    // Process.Handle opens with PROCESS_ALL_ACCESS and throws for every protected process.
+    // The limited-information right is enough for the image path and never throws.
+    private static string TryGetProcessPath(int pid)
     {
+        IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (h == IntPtr.Zero) return null;
         try
         {
             var sb = new StringBuilder(1024);
             int size = sb.Capacity;
-            if (QueryFullProcessImageName(proc.Handle, 0, sb, ref size))
-                return sb.ToString();
+            return QueryFullProcessImageName(h, 0, sb, ref size) ? sb.ToString() : null;
         }
-        catch { }
-        return null;
+        finally { CloseHandle(h); }
     }
 
     private static void WaitPortableAppExit(PortablePaths p)
@@ -332,7 +342,7 @@ internal static class ZaloLauncher
             {
                 using (proc)
                 {
-                    string exePath = TryGetProcessPath(proc);
+                    string exePath = TryGetProcessPath(proc.Id);
                     if (exePath != null && (
                         exePath.StartsWith(appPrefix, StringComparison.OrdinalIgnoreCase) ||
                         exePath.StartsWith(zaloPcPrefix, StringComparison.OrdinalIgnoreCase)))
@@ -485,12 +495,45 @@ internal static class ZaloLauncher
 
     private static void CleanupOldLauncher()
     {
+        string self = Application.ExecutablePath;
         try
         {
-            string old = Application.ExecutablePath + ".old";
-            if (File.Exists(old)) File.Delete(old);
-            string tmp = Application.ExecutablePath + ".new";
+            string tmp = self + ".new";
             if (File.Exists(tmp)) File.Delete(tmp);
+        }
+        catch { }
+
+        string old = self + ".old";
+        if (!File.Exists(old)) return;
+
+        // Right after a self-update the previous launcher process may still be exiting
+        // and holding its image, so retry in the background (up to ~10s) without delaying startup.
+        var t = new Thread(() =>
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                try { File.Delete(old); return; }
+                catch { Thread.Sleep(500); }
+            }
+        });
+        t.IsBackground = true;
+        t.Start();
+    }
+
+    // Leftovers from an interrupted update (App_old_xxxxxx, ZaloSetupTemp_xxxxxxxx)
+    private static void CleanupLeftovers(string portableRoot)
+    {
+        try
+        {
+            foreach (string d in Directory.GetDirectories(portableRoot))
+            {
+                string name = Path.GetFileName(d);
+                if (name.StartsWith("App_old_", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("ZaloSetupTemp_", StringComparison.OrdinalIgnoreCase))
+                {
+                    try { Directory.Delete(d, true); } catch { }
+                }
+            }
         }
         catch { }
     }
@@ -608,9 +651,11 @@ internal static class ZaloLauncher
                             wc.Headers.Add("User-Agent", "ZaloPC-Portable-Launcher");
                             var done = new ManualResetEventSlim(false);
                             Exception asyncErr = null;
+                            long lastProgressTicks = DateTime.UtcNow.Ticks;
 
                             wc.DownloadProgressChanged += (ps, pe) =>
                             {
+                                Interlocked.Exchange(ref lastProgressTicks, DateTime.UtcNow.Ticks);
                                 try
                                 {
                                     form.BeginInvoke((Action)(() =>
@@ -627,11 +672,16 @@ internal static class ZaloLauncher
                             };
                             wc.DownloadFileCompleted += (cs, ce) =>
                             {
-                                asyncErr = ce.Error;
+                                asyncErr = ce.Error ?? (ce.Cancelled ? new TimeoutException("Download stalled (no data for 30s).") : null);
                                 done.Set();
                             };
                             wc.DownloadFileAsync(new Uri(zipUrl), zipFile);
-                            done.Wait();
+                            // The form has no close button, so a stalled download must not hang forever
+                            while (!done.Wait(1000))
+                            {
+                                if (new TimeSpan(DateTime.UtcNow.Ticks - Interlocked.Read(ref lastProgressTicks)).TotalSeconds > 30)
+                                    wc.CancelAsync();
+                            }
                             if (asyncErr != null) throw asyncErr;
                         }
 
@@ -706,6 +756,7 @@ internal static class ZaloLauncher
             }
 
             CleanupOldLauncher();
+            CleanupLeftovers(portableRoot);
             if (TrySelfUpdate())
             {
                 // Close our handle on the named mutex first, otherwise the new
