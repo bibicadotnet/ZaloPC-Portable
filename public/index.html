@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZaloPC Portable</title>
+<meta name="description" content="Chạy Zalo PC từ một thư mục riêng: không cần cài đặt, không cần quyền Administrator, dữ liệu nằm trọn trong thư mục.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230058DB'/%3E%3Cpath d='M9 10h14l-9 12h9' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --paper: #f4f7fc;
+  --ink: #12213f;
+  --muted: #55657f;
+  --line: #d3dcec;
+  --well: #e8eefa;
+  --accent: #0058db;
+  --on-accent: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0d1424;
+    --ink: #e6ecf8;
+    --muted: #93a1bd;
+    --line: #26324d;
+    --well: #141d33;
+    --accent: #4a94ff;
+    --on-accent: #0d1424;
+  }
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  align-content: center;
+  padding: 3rem 1.25rem;
+  font: 1rem/1.65 system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+main { width: 100%; max-width: 34rem; margin: 0 auto; }
+h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(2.1rem, 7vw, 3.1rem);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  font-weight: 750;
+}
+p { margin: 0 0 1.25rem; }
+.lead { font-size: 1.125rem; }
+.tree {
+  margin: 1.75rem 0;
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  background: var(--well);
+  border-left: 3px solid var(--accent);
+  font: 0.875rem/1.7 ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace;
+  color: var(--ink);
+}
+.tree span { color: var(--muted); }
+.btn {
+  display: inline-block;
+  padding: 0.8rem 1.4rem;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+  text-decoration: none;
+}
+.btn:hover { filter: brightness(1.08); }
+a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.note { margin: 1.25rem 0 0; color: var(--muted); font-size: 0.9375rem; }
+footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.875rem; }
+footer p { margin: 0; }
+footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ZaloPC Portable</h1>
+  <p class="lead">Chạy Zalo PC từ một thư mục riêng. Không cần cài đặt, không cần quyền Administrator. Tin nhắn, ảnh và tệp nằm trọn trong thư mục, sao lưu hay chuyển máy chỉ cần copy.</p>
+
+<pre class="tree">ZaloPC Portable\
+├─ Zalo.exe   <span>tự tải và cập nhật Zalo</span>
+├─ App\       <span>ZaloPC bản mới nhất</span>
+└─ Data\      <span>tin nhắn, ảnh, tệp nhận</span></pre>
+
+  <a class="btn" href="/setup/ZaloPC.Portable.zip">Tải ZaloPC.Portable.zip</a>
+  <p class="note">Giải nén vào ổ D hoặc E rồi chạy Zalo.exe. Sang máy mới, copy thư mục và quét QR đăng nhập lại một lần.<span id="ver"></span></p>
+
+  <footer>
+    <p><a href="https://github.com/bibicadotnet/ZaloPC-Portable">Mã nguồn và hướng dẫn chi tiết trên GitHub</a>. Dự án cá nhân, không liên kết với VNG hay Zalo.</p>
+  </footer>
+</main>
+<script>
+fetch('/latest-versions.json', { cache: 'no-cache' })
+  .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+  .then(function (j) {
+    if (j && /^\d+(\.\d+)+$/.test(j.version)) {
+      document.getElementById('ver').textContent = ' Bản Zalo mới nhất: ' + j.version + '.';
+    }
+  })
+  .catch(function () {});
+</script>
+</body>
+</html>

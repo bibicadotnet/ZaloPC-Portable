@@ -6,6 +6,7 @@ using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Net.Cache;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -19,8 +20,8 @@ using Microsoft.Win32.SafeHandles;
 [assembly: AssemblyCompany("bibica.net")]
 [assembly: AssemblyProduct("ZaloPC Portable")]
 [assembly: AssemblyCopyright("Copyright (c) bibica.net")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.0.1.0")]
+[assembly: AssemblyFileVersion("2.0.1.0")]
 
 internal static class JunctionHelper
 {
@@ -157,7 +158,7 @@ internal static class JunctionHelper
 
 internal static class ZaloLauncher
 {
-    private const string Repo = "bibicadotnet/ZaloPC-Portable";
+    private const string BaseUrl = "https://zalo.bibica.net";
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
@@ -420,37 +421,31 @@ internal static class ZaloLauncher
         catch { return null; }
     }
 
+    private static string JsonString(string json, string name)
+    {
+        var m = Regex.Match(json, "\"" + name + "\"\\s*:\\s*\"([^\"]*)\"");
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
+    // Reads latest-versions.json from the site instead of calling the GitHub API (no rate limit)
     private static string GetLatestRelease(int timeoutMs, out Version latestVersion)
     {
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-        string apiUrl = "https://api.github.com/repos/" + Repo + "/releases?per_page=100";
         using (var wc = new TimeoutWebClient(timeoutMs))
         {
             wc.Headers.Add("User-Agent", "ZaloPC-Portable-Launcher");
-            string json = wc.DownloadString(apiUrl);
+            wc.CachePolicy = new RequestCachePolicy(RequestCacheLevel.BypassCache);
+            string json = wc.DownloadString(BaseUrl + "/latest-versions.json");
 
-            Version bestVer = null;
-            string bestUrl = null;
-            var tagMatches = Regex.Matches(json, "\"tag_name\"\\s*:\\s*\"Zalo-(\\d+(?:\\.\\d+)+)\"", RegexOptions.IgnoreCase);
-            for (int i = 0; i < tagMatches.Count; i++)
-            {
-                Version ver;
-                if (!Version.TryParse(tagMatches[i].Groups[1].Value, out ver)) continue;
-                int start = tagMatches[i].Index;
-                int end = (i + 1 < tagMatches.Count) ? tagMatches[i + 1].Index : json.Length;
-                var urlMatch = Regex.Match(json.Substring(start, end - start), "\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.zip)\"", RegexOptions.IgnoreCase);
-                if (urlMatch.Success && (bestVer == null || ver > bestVer))
-                {
-                    bestVer = ver;
-                    bestUrl = urlMatch.Groups[1].Value;
-                }
-            }
+            string tag = JsonString(json, "tag");
+            string file = JsonString(json, "file");
+            Version ver;
+            if (!Version.TryParse(JsonString(json, "version"), out ver) ||
+                string.IsNullOrEmpty(tag) || string.IsNullOrEmpty(file))
+                throw new Exception("Invalid latest-versions.json from " + BaseUrl);
 
-            if (bestUrl == null)
-                throw new Exception("Could not find a valid Zalo release package on GitHub.");
-
-            latestVersion = bestVer;
-            return bestUrl;
+            latestVersion = ver;
+            return BaseUrl + "/" + Uri.EscapeDataString(tag) + "/" + Uri.EscapeDataString(file);
         }
     }
 

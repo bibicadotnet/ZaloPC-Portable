@@ -10,10 +10,10 @@ Phiên bản ZaloPC Portable v2.0 được viết lại gần như hoàn toàn, 
 
 ## Hướng dẫn cài đặt nhanh
 
-1. Tải file [ZaloPC.Portable.zip](https://github.com/bibicadotnet/ZaloPC-Portable/releases/download/setup/ZaloPC.Portable.zip).
+1. Tải file [ZaloPC.Portable.zip](https://zalo.bibica.net/setup/ZaloPC.Portable.zip) (hoặc từ [GitHub Releases](https://github.com/bibicadotnet/ZaloPC-Portable/releases/download/setup/ZaloPC.Portable.zip)).
 2. Giải nén vào **ổ D hoặc ổ E** (tránh để ở ổ C vì khi cài lại Windows sẽ bị xóa).
-3. Lần chạy đầu tiên: nếu chưa có thư mục `App\`, `Zalo.exe` sẽ tự tải bản ZaloPC mới nhất từ [GitHub Releases](https://github.com/bibicadotnet/ZaloPC-Portable/releases), giải nén vào `App\` và khởi chạy.
-4. Tự động cập nhật: mỗi lần mở `Zalo.exe`, launcher kiểm tra phiên bản mới trên GitHub (timeout 4 giây).
+3. Lần chạy đầu tiên: nếu chưa có thư mục `App\`, `Zalo.exe` sẽ tự tải bản ZaloPC mới nhất từ `zalo.bibica.net` (Cloudflare Pages, chuyển tiếp tới [GitHub Releases](https://github.com/bibicadotnet/ZaloPC-Portable/releases)), giải nén vào `App\` và khởi chạy.
+4. Tự động cập nhật: mỗi lần mở `Zalo.exe`, launcher đọc `https://zalo.bibica.net/latest-versions.json` để biết phiên bản mới nhất (timeout 4 giây, không gọi GitHub API nên không bị giới hạn rate limit).
    - Nếu có bản mới hơn sẽ tự tải và cập nhật `App\`.
    - Nếu không có mạng sẽ bỏ qua và mở thẳng bản hiện có.
 5. Khởi động cùng Windows:
@@ -45,7 +45,11 @@ Toàn bộ vòng đời mở/tắt được điều phối trực tiếp bên tr
 
 - `Zalo.exe`: launcher GUI biên dịch từ `Registry\ZaloLauncher.cs`, `Registry\zalo.ico` và `Registry\app.manifest`.
 - `.github\workflows\setup.yml`: tự động build `Zalo.exe` trên `windows-latest`, đóng gói `ZaloPC.Portable.zip`, đưa lên release `setup` và quét VirusTotal (cần secret `VT_API_KEY`, link báo cáo được ghi vào release notes).
-- `.github\workflows\main.yml`: mỗi 6 giờ kiểm tra phiên bản Zalo mới trên winget-pkgs, nếu chưa có release tương ứng thì tự đóng gói và tạo release `Zalo-x.y.z` để launcher tải về.
+- `.github\workflows\main.yml`: mỗi 6 giờ kiểm tra phiên bản Zalo mới trên winget-pkgs, nếu chưa có release tương ứng thì tự đóng gói và tạo release `Zalo-x.y.z`, đồng thời cập nhật `public\latest-versions.json` để launcher biết bản mới nhất.
+- `public\`: trang Cloudflare Pages tại `zalo.bibica.net` (Build command để trống, Build output directory là `public`).
+  - `index.html`: trang giới thiệu và link tải.
+  - `_worker.js`: chuyển tiếp các đường dẫn `.zip` tới GitHub Releases.
+  - `latest-versions.json`: do `main.yml` tạo ra, không sửa tay.
 
 Lệnh biên dịch thủ công trên Windows (.NET Framework 4.x):
 
@@ -60,7 +64,7 @@ Lệnh biên dịch thủ công trên Windows (.NET Framework 4.x):
 
 ## Cảnh báo và từ chối trách nhiệm
 
-Dù source code công khai, nhưng nếu bạn vẫn thấy lấn cấn, không an tâm, hãy [fork](https://github.com/bibicadotnet/ZaloPC-Portable/fork) dự án về tài khoản của bạn, chạy workflows, sửa lại đường dẫn trong `Registry\ZaloLauncher.cs` tới dự án của bạn, rồi dùng cá nhân, tất cả mọi thứ đều do bạn tự quản trị.
+Dù source code công khai, nhưng nếu bạn vẫn thấy lấn cấn, không an tâm, hãy [fork](https://github.com/bibicadotnet/ZaloPC-Portable/fork) dự án về tài khoản của bạn, chạy workflows, tạo một dự án Cloudflare Pages riêng trỏ tới thư mục `public`, sửa `BaseUrl` trong `Registry\ZaloLauncher.cs` và đường dẫn repo trong `public\_worker.js` tới tài khoản của bạn, rồi dùng cá nhân, tất cả mọi thứ đều do bạn tự quản trị.
 
 Trên phiên bản ZaloPC Portable v2.0, Antivirus mặc định của Windows không đánh giá nhầm là virus, nhưng nó đang gửi mẫu lên cloud liên tục, hi vọng sau 3-5 ngày Windows sẽ kiểm tra xong.
 
