@@ -1,3 +1,5 @@
+![0EAYHWJE](https://img.bibica.net/0EAYHWJE.png)
+
 # ZaloPC Portable v2.0
 
 Phiên bản ZaloPC Portable v2.0 được viết lại gần như hoàn toàn, toàn bộ dự án chỉ còn 1 file `Zalo.exe` có dung lượng 22.5KB.
